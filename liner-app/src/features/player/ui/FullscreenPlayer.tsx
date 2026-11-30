@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePlayerStore } from "../store/playerStore";
-import { cn } from "@/shared/lib";
 import { Notch } from "@/shared/ui";
 import { FullscreenTopNotch } from "./FullscreenTopNotch";
 import { LyricsNotchStatus } from "./LyricsNotchStatus";
@@ -22,6 +21,12 @@ import { useTranslation } from "@/languages";
 import { useSettledLyricsLayout } from "../hooks/useSettledLyricsLayout";
 
 const KAWARP_FADE_IN_MS = 600;
+
+// the lyrics pane and the player column glide together when the pill toggles
+const LYRICS_TOGGLE_TRANSITION = {
+  duration: 0.5,
+  ease: [0.32, 0.72, 0, 1] as const,
+};
 
 // lyrics on/off persists across visits (website-port fork feature)
 const LYRICS_VISIBLE_STORAGE_KEY = "liner.fullscreen.lyricsVisible";
@@ -122,10 +127,13 @@ export function FullscreenPlayer({
     !isLyricsLoading &&
     (hasTrackQuery || availableProviders.length > (hasLyrics ? 0 : 1));
   const showTopNotch = showLyricsControls || isLyricsLoading || isLyricsMissing;
+  // the lyrics pane counts as open only while the pill is on: toggling it off
+  // with lyrics present must collapse to the horizontal, centered layout
+  const paneOpen = hasLyrics && lyricsVisible;
   const isCompactLayout = useSettledLyricsLayout({
     isMatchingTrack,
     lyricsLoading,
-    hasLyrics,
+    hasLyrics: paneOpen,
   });
 
   return (
@@ -166,21 +174,35 @@ export function FullscreenPlayer({
       <FullscreenFrameGlass />
 
       <div className="absolute inset-1.5 z-10 flex">
-        <div className="flex-1 flex flex-col items-center justify-center gap-5">
+        {/* left: player UI — vertical while the lyrics pane is on, horizontal
+            once the pill is toggled off or the track has no lyrics; glides from
+            half-width to the full row as the pane collapses */}
+        <motion.div
+          initial={false}
+          animate={{ width: paneOpen ? "50%" : "100%" }}
+          transition={LYRICS_TOGGLE_TRANSITION}
+          className="flex flex-1 flex-col items-center justify-center gap-5 overflow-hidden"
+        >
           <PlayerUiElements
             onClose={onClose}
             layout={isCompactLayout ? "horizontal" : "vertical"}
           />
-        </div>
+        </motion.div>
 
-        <div
-          className={cn(
-            "h-full min-h-0 flex flex-col relative overflow-hidden",
-            isCompactLayout ? "grow-0 basis-0 px-0" : "grow basis-0 pl-2 pr-6",
-          )}
+        {/* right: lyrics pane — collapses to zero width while the left column
+            expands */}
+        <motion.div
+          initial={false}
+          animate={{
+            width: paneOpen ? "50%" : "0%",
+            opacity: paneOpen ? 1 : 0,
+            x: paneOpen ? 0 : 48,
+          }}
+          transition={LYRICS_TOGGLE_TRANSITION}
+          className="h-full min-h-0 flex flex-col relative overflow-hidden"
         >
           <div
-            className="flex-1 min-h-0 relative w-full h-full"
+            className="flex-1 min-h-0 relative w-full h-full pl-2 pr-6"
             style={{
               display: hasLyrics && lyricsVisible ? "flex" : "none",
             }}
@@ -197,14 +219,16 @@ export function FullscreenPlayer({
                 >
                   <CanvasLyricsView
                     lyrics={
-                      translatedLyrics.length > 0 ? translatedLyrics : braccatoLyrics
+                      translatedLyrics.length > 0
+                        ? translatedLyrics
+                        : braccatoLyrics
                     }
                   />
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-        </div>
+        </motion.div>
       </div>
 
       <div className="absolute top-1.5 left-1/2 z-30 flex -translate-x-1/2 justify-center pointer-events-none">
