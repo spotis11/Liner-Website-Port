@@ -107,4 +107,45 @@ export function isLineAnimating(
   );
 }
 
+/**
+ * Whole-row highlight for subtitle rows (native / AI translations): the
+ * sweep and glow ride the LINE's own timing instead of per-word timings,
+ * so the translation visibly sings in sync with its original line.
+ * Null before the line starts; rides exitFade after it ends.
+ */
+export function subtitleHighlight(
+  line: LyricLineModel,
+  timeMs: number,
+  now: number,
+): TokenHighlight | null {
+  const exit = lineExitMs(line);
+  if (timeMs < line.startMs || line.startMs > exit) return null;
+  const elapsed = timeMs - line.startMs;
+  if (timeMs >= exit) {
+    const opacity = exitFade(line, timeMs, now);
+    if (opacity <= 0) return null;
+    return {
+      opacity,
+      solid: SWIPE_START_TO,
+      clear: SWIPE_START_TO,
+      glowRem: 0,
+    };
+  }
+  // one virtual token spanning the whole line
+  const row: LyricToken = {
+    text: "",
+    startMs: line.startMs,
+    durationMs: Math.max(1, line.durationMs || exit - line.startMs),
+    background: false,
+    space: false,
+  };
+  const solid = sweepAt(row, elapsed);
+  return {
+    opacity: 1,
+    solid,
+    clear: solid + SWIPE_WIDTH,
+    glowRem: glowAt(row, elapsed),
+  };
+}
+
 export { lineExitMs };

@@ -1,6 +1,6 @@
 import { drawToken, white } from "./drawWord";
 import { backgroundFont, mainFont, subtitleFont } from "./fonts";
-import { tokenHighlight } from "./timing";
+import { subtitleHighlight, tokenHighlight } from "./timing";
 import type { LineLayout, LyricsTypography } from "./types";
 
 const INACTIVE_ALPHA = 0.3;
@@ -43,12 +43,36 @@ export function drawLine(
   }
   if (layout.subtitle.length === 0) return;
   ctx.font = subtitleFont(type);
-  ctx.fillStyle = white(SUBTITLE_ALPHA);
+  // translation rows sing with their line: same sweep + glow model as the
+  // main words, driven by the line's own timing; before the line starts and
+  // on untimed sheets the row keeps its static resting alpha
+  const highlight = timed ? subtitleHighlight(line, timeMs, now) : null;
   for (const text of layout.subtitle) {
-    ctx.fillText(
-      text.text,
-      text.x,
-      Math.round((top + text.baseline) * dpr) / dpr,
+    if (!highlight || highlight.opacity <= 0 || highlight.clear <= 0) {
+      ctx.fillStyle = white(SUBTITLE_ALPHA);
+      ctx.fillText(
+        text.text,
+        text.x,
+        Math.round((top + text.baseline) * dpr) / dpr,
+      );
+      continue;
+    }
+    const width = Math.max(1, ctx.measureText(text.text).width);
+    drawToken(
+      { ctx, top, rtl: line.rtl, base: SUBTITLE_ALPHA, remPx: REM_PX, dpr },
+      {
+        token: {
+          text: text.text,
+          startMs: line.startMs,
+          durationMs: line.durationMs,
+          background: false,
+          space: false,
+        },
+        x: text.x,
+        baseline: text.baseline,
+        width,
+      },
+      highlight,
     );
   }
 }

@@ -251,16 +251,9 @@ export function FullscreenPlayer({
           >
             <DownLine size={16} />
           </button>
-        </Notch>
-      </div>
-
-      {/* lyrics on/off pill (website-port fork feature) — bottom-left glass notch */}
-      {isMatchingTrack && (
-        <div className="absolute bottom-1.5 left-1.5 z-30">
-          <Notch align="start" tone="glass" blur>
+          {isMatchingTrack && (
             <button
               type="button"
-              aria-pressed={lyricsVisible}
               aria-label={t("player.lyrics")}
               title={t("player.lyrics")}
               onClick={toggleLyrics}
@@ -297,9 +290,9 @@ export function FullscreenPlayer({
                 <span className="relative">{t("player.lyrics")}</span>
               </motion.span>
             </button>
-          </Notch>
-        </div>
-      )}
+          )}
+        </Notch>
+      </div>
 
       {/* AI translate toggle (website-port fork feature) — top-right glass notch,
           the mirror of the close notch */}

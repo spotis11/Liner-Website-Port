@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.2",
+    date: "2026-11-30",
+    title: "Lyrics toggle back in place, translations that sing",
+    entries: [
+      {
+        type: "fixed",
+        text: "The Lyrics on/off toggle now lives in the top-left notch, right beside the collapse arrow — it used to float over the volume slider in the bottom-left corner.",
+      },
+      {
+        type: "fixed",
+        text: "AI-translated lyrics glow in sync now: the translation row sweeps and glows with its original line while the song plays, exactly like the main words.",
+      },
+    ],
+  },
+  {
     version: "2.2.1",
     date: "2026-11-30",
     title: "Fullscreen player cleanup, synced translations, safer account switching",
