@@ -40,6 +40,12 @@ export function AboutTabLinks() {
       icon: <GithubFill size={17} />,
     },
     {
+      id: "discord_jayjoice",
+      url: "https://discord.gg/ZhSKNj9KfF",
+      label: t("settings.about.discord_jayjoice"),
+      icon: <DiscordFill size={17} />,
+    },
+    {
       id: "website",
       url: "https://tryliner.fun",
       label: t("settings.about.website"),
