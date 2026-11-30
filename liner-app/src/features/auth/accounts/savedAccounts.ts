@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { recoverWithBundle } from "@/shared/api/recovery";
 import { getAuthSession, setAuthSession } from "@/shared/api";
 import { queryCache } from "@/shared/cache/queryCache";
 import {
@@ -89,6 +90,74 @@ function userOf(tokens: AuthTokens | null) {
   return tokens?.user ?? null;
 }
 
+/**
+ * Install a saved account as the live session: swap tokens, clear the
+ * previous account's cached screens, then verify the session actually
+ * breathes (a profile fetch — an expired access token triggers the normal
+ * refresh). When the snapshot's refresh token turns out consumed (single-use
+ * rotation), the account's STATELESS recovery token is the second chance —
+ * it does not rotate, so it re-mints a session for the same account even
+ * years later. Returns false when the account is unreachable, with the
+ * session left signed-out for switchTo() to roll back.
+ */
+async function installAccount(account: SavedAccount): Promise<boolean> {
+  setAuthSession(account.tokens);
+  const store = useSavedAccounts.getState();
+  store.saveCurrent();
+  useSavedAccounts.setState({ activeId: account.id });
+  persist({
+    accounts: useSavedAccounts.getState().accounts,
+    activeId: account.id,
+  });
+
+  // same gates as every sign-in: cached screens belong to the old account
+  queryCache.clear();
+  clearScreenCache();
+  clearPersistedScreenCache();
+  useAuthStore.setState({
+    status: "authenticated",
+    user: account.tokens.user,
+  });
+
+  try {
+    await useAuthStore.getState().refreshUser();
+  } catch {
+    // a dead refresh already dropped the session inside the auth client
+  }
+  const live = getAuthSession();
+  if (live && userOf(live)?.id === account.id) return true;
+
+  if (account.tokens.recoveryToken && account.tokens.user) {
+    const outcome = await recoverWithBundle({
+      accountId: account.id,
+      recoveryToken: account.tokens.recoveryToken,
+      user: account.tokens.user,
+    });
+    if (outcome && outcome !== "rejected") {
+      setAuthSession(outcome);
+      useAuthStore.setState({
+        status: "authenticated",
+        user: outcome.user ?? account.tokens.user,
+      });
+      // capture the fresh session (and its new refresh token) in the list
+      useSavedAccounts.getState().saveCurrent();
+      return true;
+    }
+  }
+  return false;
+}
+
+// Token rotations emit auth:changed. Re-capture the live session on every
+// rotation so the list ALWAYS holds the newest refresh token of the active
+// account — a snapshot saved with a refresh token that got consumed later is
+// exactly how "switch back" used to die with 401 INVALID_REFRESH_TOKEN.
+if (typeof window !== "undefined") {
+  window.addEventListener("auth:changed", () => {
+    if (useSavedAccounts.getState().accounts.length === 0) return;
+    useSavedAccounts.getState().saveCurrent();
+  });
+}
+
 export const useSavedAccounts = create<SavedAccountsState>()((set, get) => ({
   accounts: [],
   activeId: null,
@@ -135,32 +204,27 @@ export const useSavedAccounts = create<SavedAccountsState>()((set, get) => ({
     if (!target) return false;
 
     const current = getAuthSession();
-    const currentUser = userOf(current);
+    const previousUserId = userOf(current)?.id ?? null;
     // park the live session first so no account ever loses access
-    if (currentUser?.id && currentUser.id !== id) saveCurrent();
+    if (previousUserId && previousUserId !== id) saveCurrent();
 
-    setAuthSession(target.tokens);
-    set({ activeId: id });
-    persist({ accounts, activeId: id });
-
-    // same gates as every sign-in: cached screens belong to the old account
-    queryCache.clear();
-    clearScreenCache();
-    clearPersistedScreenCache();
-    useAuthStore.setState({
-      status: "authenticated",
-      user: target.tokens.user,
-    });
-    // refresh the profile in the background — a stale saved copy self-heals;
-    // if the tokens are dead the normal 401 machinery takes over
-    void useAuthStore
-      .getState()
-      .refreshUser()
-      .catch(() => undefined);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("library:changed"));
+    const ok = await installAccount(target);
+    if (ok) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("library:changed"));
+      }
+      return true;
     }
-    return true;
+    // the saved session is dead (its single-use refresh token was consumed
+    // while the account was live before this snapshot went stale, and its
+    // recovery token is gone too). Roll back to the freshly parked previous
+    // account — a failed switch must never dump the app into signed-out.
+    const parked =
+      previousUserId && previousUserId !== id
+        ? get().accounts.find((account) => account.id === previousUserId)
+        : null;
+    if (parked) await installAccount(parked);
+    return false;
   },
   remove: (id) => {
     const { accounts, activeId } = get();

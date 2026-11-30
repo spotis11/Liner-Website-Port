@@ -1,6 +1,6 @@
 import { drawToken, white } from "./drawWord";
 import { backgroundFont, mainFont, subtitleFont } from "./fonts";
-import { subtitleHighlight, tokenHighlight } from "./timing";
+import { tokenHighlight } from "./timing";
 import type { LineLayout, LyricsTypography } from "./types";
 
 const INACTIVE_ALPHA = 0.3;
@@ -43,36 +43,53 @@ export function drawLine(
   }
   if (layout.subtitle.length === 0) return;
   ctx.font = subtitleFont(type);
-  // translation rows sing with their line: same sweep + glow model as the
-  // main words, driven by the line's own timing; before the line starts and
-  // on untimed sheets the row keeps its static resting alpha
-  const highlight = timed ? subtitleHighlight(line, timeMs, now) : null;
-  for (const text of layout.subtitle) {
-    if (!highlight || highlight.opacity <= 0 || highlight.clear <= 0) {
+  // AI translations sing word-by-word: layoutSubtitle already places each
+  // subtitle word separately, so word i maps onto the original sung word at
+  // the same fractional position and rides ITS timing through the same
+  // tokenHighlight sweep + glow the main words get. Before the line starts
+  // and on untimed sheets words keep the static resting alpha.
+  const sung = line.tokens.filter(
+    (token) => !token.space && !token.background,
+  );
+  const words = layout.subtitle.length;
+  layout.subtitle.forEach((word, index) => {
+    const y = Math.round((top + word.baseline) * dpr) / dpr;
+    const source = sung[
+      words === 1
+        ? 0
+        : Math.min(
+            sung.length - 1,
+            Math.round((index * (sung.length - 1)) / (words - 1)),
+          )
+    ];
+    if (!timed || !source) {
       ctx.fillStyle = white(SUBTITLE_ALPHA);
-      ctx.fillText(
-        text.text,
-        text.x,
-        Math.round((top + text.baseline) * dpr) / dpr,
-      );
-      continue;
+      ctx.fillText(word.text, word.x, y);
+      return;
     }
-    const width = Math.max(1, ctx.measureText(text.text).width);
+    const synthetic = {
+      text: word.text,
+      startMs: source.startMs,
+      durationMs: Math.max(1, source.durationMs),
+      background: false,
+      space: false,
+    };
+    const highlight = tokenHighlight(synthetic, line, timeMs, now);
+    if (!highlight || highlight.clear <= 0) {
+      ctx.fillStyle = white(SUBTITLE_ALPHA);
+      ctx.fillText(word.text, word.x, y);
+      return;
+    }
+    const width = Math.max(1, ctx.measureText(word.text).width);
     drawToken(
       { ctx, top, rtl: line.rtl, base: SUBTITLE_ALPHA, remPx: REM_PX, dpr },
       {
-        token: {
-          text: text.text,
-          startMs: line.startMs,
-          durationMs: line.durationMs,
-          background: false,
-          space: false,
-        },
-        x: text.x,
-        baseline: text.baseline,
+        token: synthetic,
+        x: word.x,
+        baseline: word.baseline,
         width,
       },
       highlight,
     );
-  }
+  });
 }

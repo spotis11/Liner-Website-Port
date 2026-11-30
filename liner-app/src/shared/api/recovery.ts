@@ -111,9 +111,23 @@ export function rememberRecovery(tokens: RecoverySession | null): void {
  *   dropped so we stop retrying forever
  * - network/5xx -> null, bundle kept; the next visit retries
  */
-export async function recoverAccount(): Promise<AuthTokens | null> {
-  const bundle = getRecoveryBundle();
-  if (!bundle) return null;
+export type RecoverOutcome = AuthTokens | "rejected" | null;
+
+/**
+ * Recovery against an ARBITRARY bundle — used by the account switcher for a
+ * saved account whose stateless recovery token is still valid even after the
+ * snapshot's single-use refresh token was consumed. Distinct from
+ * recoverAccount(): NEVER touches the global bundle (that one belongs to
+ * whatever account is live right now).
+ *   - AuthTokens -> re-signed in
+ *   - "rejected" -> the server definitively refused this bundle (401/403)
+ *   - null       -> no bundle / network or 5xx failure — worth retrying
+ */
+export async function recoverWithBundle(bundle: {
+  accountId: string;
+  recoveryToken: string;
+  user: AuthUser;
+}): Promise<RecoverOutcome> {
   try {
     const response = await fetch("/api/auth/recover", {
       method: "POST",
@@ -132,12 +146,23 @@ export async function recoverAccount(): Promise<AuthTokens | null> {
       return null;
     }
     if (response.status === 401 || response.status === 403) {
-      console.warn("[Auth] recovery bundle rejected — dropping it");
-      clearRecoveryBundle();
+      return "rejected";
     }
     return null;
   } catch {
-    // server unreachable — keep the bundle, retry on a future visit
+    // server unreachable — caller may retry on a future visit
     return null;
   }
+}
+
+export async function recoverAccount(): Promise<AuthTokens | null> {
+  const bundle = getRecoveryBundle();
+  if (!bundle) return null;
+  const outcome = await recoverWithBundle(bundle);
+  if (outcome === "rejected") {
+    console.warn("[Auth] recovery bundle rejected — dropping it");
+    clearRecoveryBundle();
+    return null;
+  }
+  return outcome;
 }

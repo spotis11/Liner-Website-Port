@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.3",
+    date: "2026-11-30",
+    title: "Word-by-word translations, account switching that survives",
+    entries: [
+      {
+        type: "fixed",
+        text: "AI-translated lyrics now glow word by word, each word riding the timing of the original word sung at that moment — the whole row no longer lights up at once.",
+      },
+      {
+        type: "fixed",
+        text: "Switching accounts no longer fails with \u201cinvalid token\u201d: saved sessions always keep their newest refresh token, and if one still goes stale the account's recovery credential re-signs it in automatically.",
+      },
+    ],
+  },
+  {
     version: "2.2.2",
     date: "2026-11-30",
     title: "Lyrics toggle back in place, translations that sing",
