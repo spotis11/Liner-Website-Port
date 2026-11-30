@@ -43,37 +43,36 @@ export function drawLine(
   }
   if (layout.subtitle.length === 0) return;
   ctx.font = subtitleFont(type);
-  // AI translations sing word-by-word: layoutSubtitle already places each
-  // subtitle word separately, so word i maps onto the original sung word at
-  // the same fractional position and rides ITS timing through the same
-  // tokenHighlight sweep + glow the main words get. Before the line starts
-  // and on untimed sheets words keep the static resting alpha.
-  const sung = line.tokens.filter(
-    (token) => !token.space && !token.background,
+  // AI translations sing word-by-word. A translation has no per-word timing
+  // of its own, and its word count rarely matches the sung line, so each
+  // subtitle word gets a slot in the line's own sung span, sized by its
+  // character share. The words then sweep and glow in order across the
+  // whole line instead of jumping between unrelated sung words. Before the
+  // line starts and on untimed sheets words keep the static resting alpha.
+  const span = Math.max(1, line.durationMs);
+  const totalChars = layout.subtitle.reduce(
+    (sum, word) => sum + Math.max(1, [...word.text].length),
+    0,
   );
-  const words = layout.subtitle.length;
-  layout.subtitle.forEach((word, index) => {
+  let consumed = 0;
+  layout.subtitle.forEach((word) => {
     const y = Math.round((top + word.baseline) * dpr) / dpr;
     // the subtitle row draws and sweeps in ITS OWN direction, not the
     // original line's (see layoutSubtitle / direction.ts)
     ctx.direction = word.rtl ? "rtl" : "ltr";
-    const source = sung[
-      words === 1
-        ? 0
-        : Math.min(
-            sung.length - 1,
-            Math.round((index * (sung.length - 1)) / (words - 1)),
-          )
-    ];
-    if (!timed || !source) {
+    const chars = Math.max(1, [...word.text].length);
+    const slotStart = line.startMs + (consumed / totalChars) * span;
+    const slotLength = (chars / totalChars) * span;
+    consumed += chars;
+    if (!timed) {
       ctx.fillStyle = white(SUBTITLE_ALPHA);
       ctx.fillText(word.text, word.x, y);
       return;
     }
     const synthetic = {
       text: word.text,
-      startMs: source.startMs,
-      durationMs: Math.max(1, source.durationMs),
+      startMs: slotStart,
+      durationMs: Math.max(1, slotLength),
       background: false,
       space: false,
     };
