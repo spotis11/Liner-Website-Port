@@ -1,26 +1,14 @@
 import type { Lyric } from "@braccato/parsers";
+import { isRtl } from "./direction";
 import { lineSyncedParts, tokenize } from "./tokens";
 import type { LineAlign, LyricLineModel, LyricsModel } from "./types";
 
 const RICHSYNC_SHIFT_MS = 150;
 const LINE_SYNC_SHIFT_MS = 115;
-const RTL =
-  /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\p{Script=Mandaic}\p{Script=Hanifi_Rohingya}\p{Script=Samaritan}\p{Script=Yezidi}\p{Script=Mende_Kikakui}\p{Script=Old_Hungarian}]/u;
-const LTR =
-  /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-
 function alignFor(agent: string | undefined): LineAlign {
   if (agent === "v2" || agent === "v3") return "end";
   if (agent === "v1000") return "center";
   return "start";
-}
-
-function isRtl(text: string): boolean {
-  for (const char of text) {
-    if (RTL.test(char)) return true;
-    if (LTR.test(char)) return false;
-  }
-  return false;
 }
 
 function hasTimedParts(lyrics: Lyric[]): boolean {

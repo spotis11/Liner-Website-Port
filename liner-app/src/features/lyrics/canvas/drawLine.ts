@@ -54,6 +54,9 @@ export function drawLine(
   const words = layout.subtitle.length;
   layout.subtitle.forEach((word, index) => {
     const y = Math.round((top + word.baseline) * dpr) / dpr;
+    // the subtitle row draws and sweeps in ITS OWN direction, not the
+    // original line's (see layoutSubtitle / direction.ts)
+    ctx.direction = word.rtl ? "rtl" : "ltr";
     const source = sung[
       words === 1
         ? 0
@@ -82,7 +85,7 @@ export function drawLine(
     }
     const width = Math.max(1, ctx.measureText(word.text).width);
     drawToken(
-      { ctx, top, rtl: line.rtl, base: SUBTITLE_ALPHA, remPx: REM_PX, dpr },
+      { ctx, top, rtl: word.rtl, base: SUBTITLE_ALPHA, remPx: REM_PX, dpr },
       {
         token: synthetic,
         x: word.x,

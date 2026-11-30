@@ -37,6 +37,8 @@ export interface PlacedText {
   text: string;
   x: number;
   baseline: number;
+  /** the subtitle row's own script direction — NOT the original line's */
+  rtl: boolean;
 }
 
 export interface LineLayout {

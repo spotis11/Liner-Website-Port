@@ -5,6 +5,7 @@ import {
   SUBTITLE_SCALE,
   subtitleFont,
 } from "./fonts";
+import { isRtl } from "./direction";
 import { layoutBlock, type BlockFrame } from "./layoutBlock";
 import type { TextMeasure } from "./textMeasure";
 import type {
@@ -36,16 +37,21 @@ function layoutSubtitle(
   }));
   const placed = wrapRuns(runs, frame.width);
   const extents = rowExtents(runs, placed);
-  const align = line.rtl && line.align === "start" ? "end" : line.align;
+  // the translation wraps, aligns and mirrors by ITS OWN script — a
+  // Filipino translation under an Arabic line stays left-to-right, an
+  // Arabic one under an English line mirrors right-to-left
+  const subtitleRtl = isRtl(line.subtitle ?? "");
+  const align = subtitleRtl && line.align === "start" ? "end" : line.align;
   const rowHeight = type.size * SUBTITLE_SCALE * 1.3;
   const items = placed.map((item): PlacedText => {
     const ink = runs[item.index].inkWidth;
     const rowWidth = extents[item.row];
-    const logical = line.rtl ? rowWidth - item.x - ink : item.x;
+    const logical = subtitleRtl ? rowWidth - item.x - ink : item.x;
     return {
       text: chunks[item.index].trimEnd(),
       x: frame.left + alignOffset(align, rowWidth, frame.width) + logical,
       baseline: top + item.row * rowHeight + rowHeight * 0.78,
+      rtl: subtitleRtl,
     };
   });
   return { items, rows: extents.length };

@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.4",
+    date: "2026-11-30",
+    title: "Translations in their own direction, a settings tab that speaks",
+    entries: [
+      {
+        type: "fixed",
+        text: "AI-translated lyrics no longer read backwards: translations now lay out by their own script — Filipino under an Arabic line stays left-to-right, Arabic under an English line mirrors properly.",
+      },
+      {
+        type: "fixed",
+        text: "Settings → AI Translate shows real labels again instead of raw keys like settings.ai_translate.enable_label.",
+      },
+    ],
+  },
+  {
     version: "2.2.3",
     date: "2026-11-30",
     title: "Word-by-word translations, account switching that survives",
