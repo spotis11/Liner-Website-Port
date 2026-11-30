@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AddCircleLine, Delete2Line } from "@mingcute/react";
 import { useAuthStore } from "@/features/auth";
+import { setAuthSession } from "@/shared/api";
+import { queryCache } from "@/shared/cache/queryCache";
+import { clearPersistedScreenCache, clearScreenCache } from "@/shared/cache/screenCache";
 import {
   MAX_SAVED_ACCOUNTS,
   useSavedAccounts,
@@ -22,7 +25,6 @@ export function AccountSwitcherSection() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
-  const logout = useAuthStore((state) => state.logout);
   const { accounts, activeId, loaded, load, saveCurrent, switchTo, remove } =
     useSavedAccounts();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -57,9 +59,18 @@ export function AccountSwitcherSection() {
   };
 
   const handleAdd = async () => {
-    // "add an account" = sign out and use the login screen; the saved list
-    // deliberately survives sign-out, the new session lands back here
-    await logout();
+    // "add an account" parks the live session and opens the login screen.
+    // saveCurrent() re-captures the session with its CURRENT tokens (the
+    // website refresh flow rotates them — the login-time snapshot in the
+    // list would never refresh again). The sign-out here is LOCAL ONLY:
+    // logout() retires the session server-side (/api/auth/logout) and
+    // kills the parked entry, so switching back later lost access.
+    saveCurrent();
+    setAuthSession(null);
+    useAuthStore.setState({ status: "anonymous", user: null });
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     navigate("/login", { replace: true });
   };
 

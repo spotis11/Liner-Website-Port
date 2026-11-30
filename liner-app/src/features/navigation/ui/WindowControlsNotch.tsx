@@ -15,6 +15,9 @@ export default function WindowControlsNotch({
   tone,
   blur,
 }: WindowControlsNotchProps) {
+  // website port: the notch pill only ever hosted the fake window
+  // controls — nothing to show without the desktop bridge
+  if (typeof window !== "undefined" && !window.linerElectron) return null;
   const { usesNativeControls } = useWindowState();
   if (usesNativeControls) return null;
   return (

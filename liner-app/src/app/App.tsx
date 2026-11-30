@@ -46,6 +46,9 @@ function HiddenSync() {
 }
 
 function RealtimeSync() {
+  // website port: /v1/realtime/ws is a desktop relay surface — the web has no
+  // WS server, so skip the sync instead of hammering a 503 handshake forever
+  if (typeof window !== "undefined" && !window.linerElectron) return null;
   useRealtimeSync();
   return null;
 }

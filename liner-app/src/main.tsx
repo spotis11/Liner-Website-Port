@@ -3,6 +3,11 @@ import ReactDOM from "react-dom/client";
 import { initGlobalErrorHandlers } from "@/shared/utils/globalErrorHandlers";
 import { hydrateScreenCache } from "@/shared/cache/screenCache";
 import { applyStoredTheme } from "@/shared/utils/storedTheme";
+import { installWebFetchProxy } from "@/shared/lib/webProxy";
+
+// website port: route every cross-origin YouTube/SoundCloud/Liner-mutation
+// fetch through the same-origin proxy before ANY app code runs
+installWebFetchProxy();
 
 initGlobalErrorHandlers();
 

@@ -19,6 +19,33 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.1",
+    date: "2026-11-30",
+    title: "Fullscreen player cleanup, synced translations, safer account switching",
+    entries: [
+      {
+        type: "fixed",
+        text: "The fake window controls (minimize / maximize / the ✕ button) are gone from the website — they used to float over the fullscreen player lyrics where they did nothing.",
+      },
+      {
+        type: "fixed",
+        text: "AI-translated lyrics stay in sync now: when the translation finished loading mid-song the view used to jump back to the first line and stop following the music.",
+      },
+      {
+        type: "fixed",
+        text: "Account switcher: “Add an account” no longer signs the current session out for real — it parks it (with its latest tokens) so switching back later always works.",
+      },
+      {
+        type: "added",
+        text: "Discord Rich Presence works in the browser without the desktop app — connect with your token in Settings → Discord and your status updates from the site.",
+      },
+      {
+        type: "changed",
+        text: "Cross-origin media, artist and lyrics fetches are routed through a same-origin proxy, removing most browser CORS failures.",
+      },
+    ],
+  },
+  {
     version: "2.2.0",
     date: "2026-11-30",
     title: "The official Liner 2.2.0 release is now the whole site",

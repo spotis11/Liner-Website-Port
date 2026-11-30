@@ -54,7 +54,10 @@ export class LyricsCanvasRenderer {
 
   setLyrics(lyrics: Lyric[]) {
     this.scene.setLyrics(lyrics);
-    this.motion.jumpTo(0);
+    // NO motion.jumpTo(0): lyrics can be swapped mid-song when the AI
+    // translation lands (merged array replaces the raw one) — jumping to
+    // the top desynced the view from the audio. snap() re-follows the
+    // active line immediately when following.
     this.snap();
   }
 

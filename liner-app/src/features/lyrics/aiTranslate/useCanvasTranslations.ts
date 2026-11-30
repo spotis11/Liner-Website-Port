@@ -32,7 +32,15 @@ export function useCanvasTranslatedLyrics(): Lyric[] {
   const enabled = useAiTranslateStore((s) => s.enabled);
   const provider = useAiTranslateStore((s) => s.provider);
   const targetLang = useAiTranslateStore((s) => s.targetLang);
-  const cache = useAiTranslateStore((s) => s.cache);
+  // subscribe to THIS track's cache entry only — the whole-cache object
+  // changes on every unrelated prefetch write, and each new merged-array
+  // identity forced the canvas renderer to rebuild mid-song
+  const cacheKey = trackId
+    ? translationCacheKey(trackId, provider, targetLang)
+    : null;
+  const cachedEntry = useAiTranslateStore((s) =>
+    cacheKey ? s.cache[cacheKey] : undefined,
+  );
 
   // Same-language targets translate like any other now (the explicit user
   // choice wins) — the canvas renders whatever the cache holds, and the
@@ -41,7 +49,7 @@ export function useCanvasTranslatedLyrics(): Lyric[] {
 
   return useMemo(() => {
     if (!enabled || !trackId || lyrics.length === 0) return lyrics;
-    const cached = cache[translationCacheKey(trackId, provider, targetLang)];
+    const cached = cachedEntry;
     // the cached array is aligned against the lyric set that was live when
     // it was fetched — a provider switch with a different line count makes
     // the cache stale; drop it for this render instead of mis-aligning
@@ -59,5 +67,5 @@ export function useCanvasTranslatedLyrics(): Lyric[] {
       return { ...line, translation: { text: translated.trim(), lang: targetLang } };
     });
     return merged > 0 ? next : lyrics;
-  }, [enabled, trackId, provider, targetLang, cache, lyrics]);
+  }, [enabled, trackId, provider, targetLang, cachedEntry, lyrics]);
 }

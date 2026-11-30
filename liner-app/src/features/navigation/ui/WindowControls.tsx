@@ -53,6 +53,9 @@ export default function WindowControls({
   bare = false,
   isFullscreen = false,
 }: WindowControlsProps) {
+  // website port: there is no window to minimize/maximize/close — the
+  // fake controls floated over the fullscreen player lyrics
+  if (typeof window !== "undefined" && !window.linerElectron) return null;
   const { t } = useTranslation();
   const {
     isFullScreen: isWindowFullScreen,

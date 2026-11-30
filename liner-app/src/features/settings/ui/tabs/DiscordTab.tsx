@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "@/languages";
+import DiscordWebConnect from "@/features/discord/ui/DiscordWebConnect";
 import {
   DiscordAccountCard,
   useDiscordSettingsStore,
@@ -9,6 +10,7 @@ import { ToggleSwitch, MenuSelect } from "@/shared/ui";
 import { SettingRow, SettingSection } from "../controls";
 
 export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
+  const isWeb = typeof window !== "undefined" && !window.linerElectron;
   const { t } = useTranslation();
   const [mounted, setMounted] = useState(false);
 
@@ -51,6 +53,7 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
 
   return (
     <div className="flex flex-col gap-[28px]">
+      {isWeb && !searchQuery?.trim() ? <DiscordWebConnect /> : null}
       <div className="flex flex-col gap-[8px] empty:hidden">
         <DiscordAccountCard searchQuery={searchQuery} />
         {!searchQuery?.trim() ? (

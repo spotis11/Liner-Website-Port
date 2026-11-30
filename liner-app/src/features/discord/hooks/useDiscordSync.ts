@@ -6,6 +6,7 @@ import {
   useArtistAvatar,
 } from "@/features/artist";
 import { api, mediaUrl, toMaxQualityAvatarUrl } from "@/shared/api";
+import { discordGateway, toDiscordFetchableUrl } from "../lib/discordGateway";
 import { getAuthSession } from "@/shared/api/auth-session";
 import type { DiscordRpcStatePayload } from "../contracts";
 import { useDiscordSettingsStore } from "../store/discordSettingsStore";
@@ -244,7 +245,13 @@ export function useDiscordSync() {
       artistImageUrl: artistAvatar,
     };
 
-    window.linerElectron.discordUpdateState(payload);
+    if (window.linerElectron?.discordUpdateState) {
+      window.linerElectron.discordUpdateState(payload);
+    } else {
+      // website port: no desktop bridge — push Rich Presence straight to the
+      // Discord gateway from the browser (token connect lives in Settings → Discord)
+      discordGateway.pushState(payload);
+    }
   }, [
     player.status,
     player.positionMs,
