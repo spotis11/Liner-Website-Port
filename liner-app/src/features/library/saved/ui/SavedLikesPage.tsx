@@ -9,21 +9,22 @@ import {
   type RefObject,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { HeartLine, PlayFill } from "@mingcute/react";
+import PlayIcon from "@/shared/ui/PlayIcon";
+import { HeartLine } from "@mingcute/react";
 import { LuShuffle } from "react-icons/lu";
 import { playerEngine, SongCardWithMenu } from "@/features/player";
-import { useClassicSurfaces } from "@/features/settings/store/customizationStore";
 import { useTranslation } from "@/languages";
-import { cn, usePageBackdrop } from "@/shared/lib";
+import { usePageBackdrop } from "@/shared/lib";
 import type { Track } from "@/shared/types";
 import {
   EntityHero,
   HERO_BUTTON_CLASS,
-  HERO_CHIP_CLASS,
+  HeroMeta,
   HERO_GLASS_BUTTON_CLASS,
   HERO_GLASS_CLASS,
   HeroSubtitle,
   HERO_TITLE_CLASS,
+  ListPanel,
 } from "@/shared/ui";
 import Button from "@/shared/ui/Button";
 import {
@@ -33,12 +34,12 @@ import {
 } from "../../ui/TrackSearch";
 import { TrackSortMenu, useTrackSort } from "../../ui/TrackSort";
 import { useLikesCover } from "../../hooks/useLikesCover";
-import { formatTrackDuration } from "@/shared/utils/formatTrackDurations";
+import { formatTrackDuration } from "../../local/lib/formatLocalDurations";
 import { useSavedTracks } from "../hooks/useSavedTracks";
 
 const PAGE_KEY = "saved-likes";
 const ROW_HEIGHT = 64;
-const INTER = { fontFamily: "var(--font-inter), sans-serif" };
+const SANS_FONT = { fontFamily: "var(--font-sf)" };
 
 const SavedTrackRow = memo(function SavedTrackRow({
   track,
@@ -154,7 +155,6 @@ export function SavedTracksView({
 }: SavedTracksViewProps) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const classicSurfaces = useClassicSurfaces();
   usePageBackdrop(cover || undefined, { blur: 56, dim: 0.22 });
 
   const sort = useTrackSort(tracks, pageKey);
@@ -195,7 +195,7 @@ export function SavedTracksView({
         data-no-window-drag
         className="relative z-10 box-border flex h-full w-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-(--page-inset-top) pb-(--page-inset-bottom)"
       >
-        <div className="shrink-0 pl-[16px] pr-[12px] pt-[8px]">
+        <div className="shrink-0 px-[24px] pt-[16px]">
           <EntityHero
             cover={
               <img
@@ -208,9 +208,7 @@ export function SavedTracksView({
             title={<h1 className={HERO_TITLE_CLASS}>{title}</h1>}
             subtitle={<HeroSubtitle text={subtitle} />}
             meta={
-              <div className={HERO_CHIP_CLASS}>
-                <span>{t("common.songs", { count: tracks.length })}</span>
-              </div>
+              <HeroMeta items={[t("common.songs", { count: tracks.length })]} />
             }
             actions={
               <>
@@ -220,7 +218,7 @@ export function SavedTracksView({
                   disabled={empty}
                   className={`${HERO_BUTTON_CLASS} px-[22px]`}
                 >
-                  <PlayFill size={16} />
+                  <PlayIcon size={16} />
                   <span>{t("common.play_all")}</span>
                 </Button>
                 <Button
@@ -249,27 +247,18 @@ export function SavedTracksView({
           />
         </div>
 
-        <div
-          className={cn(
-            "mx-[4px] mt-[20px] shrink-0 grow overflow-hidden rounded-t-[14px] bg-black/[0.03] px-[8px] pt-[8px] dark:bg-white/[0.04]",
-            !classicSurfaces && "backdrop-blur-xl",
-          )}
-          style={{
-            marginBottom: "calc(var(--page-inset-bottom) * -1)",
-            paddingBottom: "calc(var(--page-inset-bottom) + 16px)",
-          }}
-        >
+        <ListPanel>
           {isLoading ? null : empty ? (
             <div
               className="flex min-h-[50vh] flex-col items-center justify-center gap-[14px] text-center"
-              style={INTER}
+              style={SANS_FONT}
             >
               <HeartLine size={40} className="text-border-alpha-33" />
               <div className="flex flex-col gap-[4px]">
-                <p className="m-0 text-[15px] font-[500] text-text-primary">
+                <p className="m-0 text-title font-[500] text-text-primary">
                   {emptyTitle}
                 </p>
-                <p className="m-0 max-w-[360px] text-[13px] text-text-tertiary">
+                <p className="m-0 max-w-[360px] text-body text-text-tertiary">
                   {emptySubtitle}
                 </p>
               </div>
@@ -288,7 +277,7 @@ export function SavedTracksView({
               scrollRef={scrollRef}
             />
           )}
-        </div>
+        </ListPanel>
       </div>
     </div>
   );

@@ -7,20 +7,42 @@ import {
   LuPlus,
   LuTrash2,
   LuFolderPlus,
+  LuEraser,
+  LuEyeOff,
+  LuUserX,
 } from "react-icons/lu";
 import { ShareForwardLine } from "@mingcute/react";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
+import type { HiddenKind } from "@/shared/api";
 import { playerEngine } from "../engine/playerEngine";
 import {
   usePlaylistsList,
-  useLikeTrack,
-  useUnlikeTrack,
+  useToggleTrackLike,
   useIsTrackLiked,
   useModalStore,
 } from "@/features/library";
 import { useTranslation } from "@/languages";
 import { showToast } from "@/shared/ui";
 import { buildShareUrl } from "@/shared/utils/share";
+import { isLocalTrackId } from "@/shared/media/local";
+import { useIsTrackCached } from "@/features/library/cached/hooks/useIsTrackCached";
+import { removeTrackFromCache } from "@/shared/utils/cacheManager";
+import {
+  firstArtist,
+  isHiddenTrack,
+  useHiddenStore,
+} from "../store/hiddenStore";
+
+const CLOUD_ONLY_ITEMS = new Set([
+  "start-radio",
+  "like-track",
+  "unlike-track",
+  "add-to-playlist",
+  "remove-from-playlist",
+  "share",
+  "hide-song",
+  "hide-artist",
+]);
 
 export interface SongMenuContext {
   id?: string;
@@ -36,20 +58,8 @@ export interface SongMenuContext {
   playlistTitle?: string;
   /** play queue rows: adds "Remove from queue" (the queue animates the row out) */
   onRemoveFromQueue?: () => void;
-  /** "on this device" rows: adds "Remove from device" and hides cloud-only actions */
   onRemoveFromDevice?: () => void;
 }
-
-// actions that make no sense for files living only on this device —
-// mirrors the desktop app's device menu
-const CLOUD_ONLY_ITEMS = new Set([
-  "start-radio",
-  "like-track",
-  "unlike-track",
-  "add-to-playlist",
-  "remove-from-playlist",
-  "share",
-]);
 
 export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
   const { t } = useTranslation();
@@ -71,19 +81,113 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
 
   const { data: playlistsData } = usePlaylistsList();
 
-  const likeMutation = useLikeTrack();
-  const unlikeMutation = useUnlikeTrack();
+  const toggleLike = useToggleTrackLike();
 
   const liked = useIsTrackLiked(id);
 
-  const handleLike = useCallback(async () => {
+  const isTrack = searchType === "track" || !searchType;
+  const cached = useIsTrackCached(isTrack ? id : undefined);
+  const signedIn = useHiddenStore((state) => state.userId !== null);
+  const hiddenItems = useHiddenStore((state) => state.items);
+  const artist = firstArtist(artists);
+
+  const hideFromRecommendations = useCallback(
+    async (kind: HiddenKind) => {
+      if (!id) return;
+      try {
+        const item = await useHiddenStore
+          .getState()
+          .hide(kind, { id, title, artist, durationMs, coverUrl });
+        playerEngine.dropHidden();
+        const message =
+          kind === "artist" ? "common.hidden_artist" : "common.hidden_song";
+        showToast(t(message), "checkmark", {
+          description: t("common.hidden_hint"),
+          action: {
+            label: t("common.undo"),
+            onClick: () => void useHiddenStore.getState().restore(item.id),
+          },
+        });
+      } catch {
+        showToast(t("common.hide_failed"), "error");
+      }
+    },
+    [id, title, artist, durationMs, coverUrl, t],
+  );
+
+  const recommendAgain = useCallback(
+    (hiddenId: string) => {
+      void useHiddenStore
+        .getState()
+        .restore(hiddenId)
+        .then(() =>
+          showToast(t("common.recommended_again"), "checkmark", {
+            description: artists ? `${title} — ${artists}` : title,
+          }),
+        )
+        .catch(() => showToast(t("common.hide_failed"), "error"));
+    },
+    [t, title, artists],
+  );
+
+  const hideItems = useCallback((): DropdownMenuItem[] => {
+    if (!signedIn || !id || !artist) return [];
+    const hiddenAs = (kind: HiddenKind) =>
+      hiddenItems.find(
+        (item) =>
+          item.kind === kind && isHiddenTrack({ id, title, artists }, [item]),
+      );
+    const song = hiddenAs("track");
+    const byArtist = hiddenAs("artist");
+    return [
+      {
+        id: "hide-song",
+        label: song
+          ? t("common.recommend_song_again")
+          : t("common.dont_recommend_song"),
+        icon: <LuEyeOff size={15} />,
+        onClick: () =>
+          song
+            ? recommendAgain(song.id)
+            : void hideFromRecommendations("track"),
+      },
+      {
+        id: "hide-artist",
+        label: byArtist
+          ? t("common.recommend_artist_again")
+          : t("common.dont_recommend_artist"),
+        icon: <LuUserX size={15} />,
+        onClick: () =>
+          byArtist
+            ? recommendAgain(byArtist.id)
+            : void hideFromRecommendations("artist"),
+      },
+    ];
+  }, [
+    signedIn,
+    id,
+    title,
+    artists,
+    artist,
+    hiddenItems,
+    recommendAgain,
+    hideFromRecommendations,
+    t,
+  ]);
+
+  const handleRemoveFromCache = useCallback(() => {
     if (!id) return;
-    if (liked) {
-      unlikeMutation.mutate(id);
-    } else {
-      likeMutation.mutate(id);
-    }
-  }, [id, liked, likeMutation, unlikeMutation]);
+    void removeTrackFromCache(id).then(() => {
+      showToast(t("common.removed_from_cache"), "checkmark", {
+        description: artists ? `${title} — ${artists}` : title,
+      });
+    });
+  }, [id, title, artists, t]);
+
+  const handleLike = useCallback(() => {
+    if (!id) return;
+    toggleLike(id);
+  }, [id, toggleLike]);
 
   const handleShare = useCallback(() => {
     if (!id) return;
@@ -101,8 +205,8 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
     const isTrack = searchType === "track" || !searchType;
 
     if (isTrack) {
-      const items: DropdownMenuItem[] = playlistId
-        ? [
+      if (playlistId) {
+        return [
           {
             id: "start-radio",
             label: t("common.start_radio"),
@@ -161,7 +265,9 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
               <LuHeart
                 size={15}
                 className={
-                  liked ? "fill-red-500 text-red-500" : "text-text-secondary"
+                  liked
+                    ? "fill-accent-brand-text text-accent-brand-text"
+                    : "text-text-secondary"
                 }
               />
             ),
@@ -173,6 +279,7 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
             icon: <ShareForwardLine size={15} />,
             onClick: handleShare,
           },
+          ...hideItems(),
           {
             id: "remove-from-playlist",
             label: t("common.remove_from_playlist"),
@@ -191,8 +298,10 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
               });
             },
           },
-        ]
-      : [
+        ];
+      }
+
+      return [
         {
           id: "start-radio",
           label: t("common.start_radio"),
@@ -251,7 +360,9 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
             <LuHeart
               size={15}
               className={
-                liked ? "fill-red-500 text-red-500" : "text-text-secondary"
+                liked
+                  ? "fill-accent-brand-text text-accent-brand-text"
+                  : "text-text-secondary"
               }
             />
           ),
@@ -279,6 +390,7 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
           icon: <ShareForwardLine size={15} />,
           onClick: handleShare,
         },
+        ...hideItems(),
         ...(onRemoveFromQueue
           ? [
               {
@@ -291,20 +403,6 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
             ]
           : []),
       ];
-
-      if (onRemoveFromDevice) {
-        return [
-          ...items.filter((item) => !CLOUD_ONLY_ITEMS.has(item.id)),
-          {
-            id: "remove-from-device",
-            label: t("library.local.remove"),
-            icon: <LuTrash2 size={15} />,
-            danger: true,
-            onClick: onRemoveFromDevice,
-          },
-        ];
-      }
-      return items;
     }
 
     return [
@@ -344,13 +442,41 @@ export function useSongMenuItems(ctx: SongMenuContext): DropdownMenuItem[] {
     playlistItemId,
     playlistTitle,
     onRemoveFromQueue,
-    onRemoveFromDevice,
     liked,
     handleLike,
     handleShare,
+    hideItems,
     playlistsData,
     t,
   ]);
 
-  return buildMenu();
+  const items = buildMenu();
+  if (!isLocalTrackId(id)) {
+    if (!cached) return items;
+    const removeFromCacheItem: DropdownMenuItem = {
+      id: "remove-from-cache",
+      label: t("common.remove_from_cache"),
+      icon: <LuEraser size={15} />,
+      onClick: handleRemoveFromCache,
+    };
+    const firstDanger = items.findIndex((item) => item.danger);
+    if (firstDanger === -1) return [...items, removeFromCacheItem];
+    return [
+      ...items.slice(0, firstDanger),
+      removeFromCacheItem,
+      ...items.slice(firstDanger),
+    ];
+  }
+  const deviceItems = items.filter((item) => !CLOUD_ONLY_ITEMS.has(item.id));
+  if (!onRemoveFromDevice) return deviceItems;
+  return [
+    ...deviceItems,
+    {
+      id: "remove-from-device",
+      label: t("library.local.remove"),
+      icon: <LuTrash2 size={15} />,
+      danger: true,
+      onClick: onRemoveFromDevice,
+    },
+  ];
 }

@@ -7,12 +7,18 @@ import { startPoTokenWorker } from "./youtube/potoken-preload";
 import type { TvSession as YoutubeTvSession } from "./youtube/tv-session";
 import type { SolveResult as YoutubeSolveResult } from "./youtube/n-solver";
 import type { MainNetResult } from "./netdiag";
-import type { NetProbeResult } from "./netprobe/types";
+import type { NetProbeOptions, NetProbeResult } from "./netprobe/types";
+import type {
+  LocalImportResult,
+  LocalLibraryUsage,
+  LocalTrackRecord,
+} from "./local-tracks/types";
 import type {
   SavedLibraryUsage,
   SavedLyricsState,
   SavedTrackInput,
   SavedTrackRecord,
+  SavedTracksPartUsage,
 } from "./saved-tracks/types";
 
 export interface DiscordStatus {
@@ -23,7 +29,7 @@ export interface DiscordStatus {
 }
 
 export interface DeeplinkTarget {
-  type: "artist" | "album" | "playlist" | "track";
+  type: "artist" | "album" | "playlist" | "track" | "profile";
   id: string;
 }
 
@@ -58,10 +64,6 @@ export interface WindowState {
 }
 
 export interface LinerElectronApi {
-  // upstream 0.2.12 presence ping from useWindowPresence (desktop only; web never calls it)
-  notePresence?: () => void;
-  getShortcutStatus?: () => Promise<Record<string, string>>;
-  onShortcutStatus?: (cb: (status: Record<string, string>) => void) => () => void;
   platform: string;
   isHyprland: boolean;
   minimize: () => Promise<void>;
@@ -70,9 +72,12 @@ export interface LinerElectronApi {
   close: () => Promise<void>;
   isMaximized: () => Promise<boolean>;
   isFullScreen: () => Promise<boolean>;
+  getRememberWindowBounds: () => Promise<boolean>;
+  setRememberWindowBounds: (enabled: boolean) => Promise<boolean>;
   onWindowStateChange: (cb: (state: WindowState) => void) => () => void;
   onWindowRestored?: (cb: () => void) => () => void;
   onWindowMinimized?: (cb: () => void) => () => void;
+  notePresence?: () => void;
   dragStart: () => void;
   dragMove: (deltaX: number, deltaY: number) => void;
   dragEnd: () => void;
@@ -99,12 +104,10 @@ export interface LinerElectronApi {
     error?: string;
   }>;
   syncServerTime: (dateHeaderOrMs: string | number) => Promise<number>;
+  setEdgeKey?: (key: string | null) => void;
   getServerTimeOffset: () => Promise<number>;
   signCoverUrl: (payload: string) => Promise<string>;
   signRawPayload: (payload: number[] | Uint8Array) => Promise<string>;
-  // edge key handoff to the desktop shell (renderer-side only in the web
-  // port; the desktop main process owns the real store — see edgeKey.ts)
-  setEdgeKey?: (key: string | null) => void;
   authSession?: {
     get: () => StoredAuthSession | null;
     set: (
@@ -124,7 +127,7 @@ export interface LinerElectronApi {
   };
   onDeeplink: (cb: (target: DeeplinkTarget) => void) => () => void;
   diagnoseNetwork: (hosts: string[]) => Promise<MainNetResult>;
-  probeNetwork: () => Promise<NetProbeResult>;
+  probeNetwork: (options?: NetProbeOptions) => Promise<NetProbeResult>;
   openDownloads: (customPath?: string) => Promise<boolean>;
   openExportFolder: (customPath?: string) => Promise<boolean>;
   setAppIcon: (
@@ -195,6 +198,10 @@ export interface LinerElectronApi {
   getOverlayInitialState: () => Promise<any>;
   updateOverlaySettings: (settings: any) => void;
   pauseOverlayShortcuts: (paused: boolean) => void;
+  getShortcutStatus?: () => Promise<Record<string, string>>;
+  onShortcutStatus?: (
+    cb: (status: Record<string, string>) => void,
+  ) => () => void;
   onOverlaySettingsChanged: (cb: (settings: any) => void) => () => void;
   onOverlayVisibility: (cb: (visible: boolean) => void) => () => void;
   setOverlayAuthenticated?: (authenticated: boolean) => void;
@@ -207,11 +214,18 @@ export interface LinerElectronApi {
     playerId: string,
     values: string[],
   ) => Promise<YoutubeSolveResult>;
+  localTracksList: () => Promise<LocalTrackRecord[]>;
+  localTracksImport: (paths: string[]) => Promise<LocalImportResult>;
+  localTracksPick: () => Promise<LocalImportResult | null>;
+  localTracksRemove: (ids: string[]) => Promise<void>;
+  localTracksRemoveAll: () => Promise<number>;
+  localTracksUsage: () => Promise<LocalLibraryUsage>;
   savedTracksList: () => Promise<SavedTrackRecord[]>;
   savedTracksSave: (input: SavedTrackInput) => Promise<SavedTrackRecord | null>;
   savedTracksRemove: (trackIds: string[]) => Promise<number>;
   savedTracksRemoveAll: () => Promise<number>;
   savedTracksUsage: () => Promise<SavedLibraryUsage>;
+  savedTracksUsageOf: (trackIds: string[]) => Promise<SavedTracksPartUsage>;
   savedTracksOpenFolder: () => Promise<boolean>;
   savedTracksGetLyrics: (trackId: string) => Promise<unknown | null>;
   savedTracksSetLyrics: (
@@ -237,6 +251,10 @@ const api: LinerElectronApi = {
   close: () => ipcRenderer.invoke("window:close"),
   isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
   isFullScreen: () => ipcRenderer.invoke("window:is-fullscreen"),
+  getRememberWindowBounds: () =>
+    ipcRenderer.invoke("window:get-remember-bounds"),
+  setRememberWindowBounds: (enabled) =>
+    ipcRenderer.invoke("window:set-remember-bounds", enabled),
   onWindowStateChange: (cb) => {
     const listener = (_event: unknown, state: WindowState) => cb(state);
     ipcRenderer.on("window:state-changed", listener);
@@ -258,6 +276,7 @@ const api: LinerElectronApi = {
       ipcRenderer.removeListener("window:minimized", listener);
     };
   },
+  notePresence: () => ipcRenderer.send("window:presence"),
   dragStart: () => {
     ipcRenderer.send("window:drag-start");
   },
@@ -272,6 +291,9 @@ const api: LinerElectronApi = {
     ipcRenderer.invoke("signer:sign-monitor-request", input),
   syncServerTime: (dateHeaderOrMs) =>
     ipcRenderer.invoke("signer:sync-time", dateHeaderOrMs),
+  setEdgeKey: (key) => {
+    ipcRenderer.send("edge:set-key", key);
+  },
   getServerTimeOffset: () => ipcRenderer.invoke("signer:get-time-offset"),
   signCoverUrl: (payload) =>
     ipcRenderer.invoke("signer:sign-cover-url", payload),
@@ -295,11 +317,9 @@ const api: LinerElectronApi = {
     set: (next) => ipcRenderer.invoke("youtube-auth:set-session", next),
   },
   diagnoseNetwork: (hosts) => ipcRenderer.invoke("net:diagnose", hosts),
-  probeNetwork: () => ipcRenderer.invoke("net:probe"),
-  openDownloads: (customPath) =>
-    ipcRenderer.invoke("shell:open-downloads", customPath),
-  openExportFolder: (customPath) =>
-    ipcRenderer.invoke("shell:open-export-folder", customPath),
+  probeNetwork: (options) => ipcRenderer.invoke("net:probe", options),
+  openDownloads: () => ipcRenderer.invoke("shell:open-downloads"),
+  openExportFolder: () => ipcRenderer.invoke("shell:open-export-folder"),
   setAppIcon: (dataUrl, options) =>
     ipcRenderer.invoke("app:set-icon", dataUrl, options),
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
@@ -440,6 +460,15 @@ const api: LinerElectronApi = {
   pauseOverlayShortcuts: (paused) => {
     ipcRenderer.send("overlay:pause-shortcuts", paused);
   },
+  getShortcutStatus: () => ipcRenderer.invoke("shortcuts:get-status"),
+  onShortcutStatus: (cb) => {
+    const listener = (_event: unknown, status: Record<string, string>) =>
+      cb(status);
+    ipcRenderer.on("shortcuts:status", listener);
+    return () => {
+      ipcRenderer.removeListener("shortcuts:status", listener);
+    };
+  },
   onOverlaySettingsChanged: (cb) => {
     const listener = (_event: unknown, settings: any) => cb(settings);
     ipcRenderer.on("overlay:settings-changed", listener);
@@ -468,12 +497,21 @@ const api: LinerElectronApi = {
   youtubeTvSession: () => ipcRenderer.invoke("youtube:tv-session"),
   youtubeSolveN: (playerId, values) =>
     ipcRenderer.invoke("youtube:solve-n", { playerId, values }),
+  localTracksList: () => ipcRenderer.invoke("local-tracks:list"),
+  localTracksImport: (paths) =>
+    ipcRenderer.invoke("local-tracks:import", paths),
+  localTracksPick: () => ipcRenderer.invoke("local-tracks:pick"),
+  localTracksRemove: (ids) => ipcRenderer.invoke("local-tracks:remove", ids),
+  localTracksRemoveAll: () => ipcRenderer.invoke("local-tracks:remove-all"),
+  localTracksUsage: () => ipcRenderer.invoke("local-tracks:usage"),
   savedTracksList: () => ipcRenderer.invoke("saved-tracks:list"),
   savedTracksSave: (input) => ipcRenderer.invoke("saved-tracks:save", input),
   savedTracksRemove: (trackIds) =>
     ipcRenderer.invoke("saved-tracks:remove", trackIds),
   savedTracksRemoveAll: () => ipcRenderer.invoke("saved-tracks:remove-all"),
   savedTracksUsage: () => ipcRenderer.invoke("saved-tracks:usage"),
+  savedTracksUsageOf: (trackIds) =>
+    ipcRenderer.invoke("saved-tracks:usage-of", trackIds),
   savedTracksOpenFolder: () => ipcRenderer.invoke("saved-tracks:open-folder"),
   savedTracksGetLyrics: (trackId) =>
     ipcRenderer.invoke("saved-tracks:lyrics-get", trackId),

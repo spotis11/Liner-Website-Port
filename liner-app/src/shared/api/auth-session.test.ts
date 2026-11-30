@@ -47,25 +47,29 @@ describe("auth-session token system", () => {
     vi.restoreAllMocks();
   });
 
-  it("calculates expiry timestamp correctly from ISO string or numeric epoch", () => {
+  it("reads the expiry from the iso accessTokenExpiresAt", () => {
     const session1: AuthTokens = {
       accessToken: "a1",
       refreshToken: "r1",
       accessTokenExpiresAt: "2026-09-02T19:00:00.000Z",
-      user: { id: "u1", email: "test@liner.app" },
+      user: {
+        id: "u1",
+        email: "test@liner.app",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     expect(getSessionExpiryMs(session1)).toBe(
       new Date("2026-09-02T19:00:00.000Z").getTime(),
     );
 
-    const session2: AuthTokens = {
-      accessToken: "a2",
-      refreshToken: "r2",
-      accessTokenExpiresAt: "",
-      expiresAt: 1788370000,
-      user: { id: "u2", email: "test2@liner.app" },
-    };
-    expect(getSessionExpiryMs(session2)).toBe(1788370000 * 1000);
+    expect(
+      getSessionExpiryMs({ ...session1, accessTokenExpiresAt: "" }),
+    ).toBeNull();
   });
 
   it("deduplicates parallel refresh requests into a single network call", async () => {
@@ -73,7 +77,16 @@ describe("auth-session token system", () => {
       accessToken: "expired_token",
       refreshToken: "refresh_token_123",
       accessTokenExpiresAt: new Date(Date.now() - 1000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(initialSession);
 
@@ -125,7 +138,16 @@ describe("auth-session token system", () => {
       accessToken: "soon_expired_token",
       refreshToken: "rt_abc",
       accessTokenExpiresAt: new Date(Date.now() + 10_000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(expiringSession);
 
@@ -149,7 +171,16 @@ describe("auth-session token system", () => {
       accessToken: "currently_valid_token",
       refreshToken: "rt_abc",
       accessTokenExpiresAt: new Date(Date.now() + 1500_000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(validSession);
 
@@ -166,7 +197,16 @@ describe("auth-session token system", () => {
       accessToken: "stale_token",
       refreshToken: "rt_in_flight",
       accessTokenExpiresAt: new Date(Date.now() + 500_000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(session);
 
@@ -204,7 +244,16 @@ describe("auth-session token system", () => {
       accessToken: "soon_expired_90s",
       refreshToken: "rt_90s",
       accessTokenExpiresAt: new Date(Date.now() + 90_000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(expiringSession);
 
@@ -226,7 +275,16 @@ describe("auth-session token system", () => {
       accessToken: "old_token",
       refreshToken: "rt_1",
       accessTokenExpiresAt: new Date(Date.now() - 1000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     };
     setAuthSession(session);
 
@@ -267,7 +325,16 @@ describe("auth-session token system", () => {
       accessToken: "old_token",
       refreshToken: "rt_1",
       accessTokenExpiresAt: new Date(Date.now() - 1000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
+      user: {
+        id: "u1",
+        email: "user@example.com",
+        username: null,
+        displayName: null,
+        avatarUrl: null,
+        passwordChangedAt: null,
+        hasPassword: true,
+        createdAt: "2026-03-01T00:00:00.000Z",
+      },
     });
     const reject = (status = 401, code = "INVALID_SIGNATURE") => ({
       ok: false,
@@ -355,99 +422,6 @@ describe("auth-session token system", () => {
       }) as any;
       expect(await refreshAuthSession()).toBeNull();
       expect(getAuthSession()?.refreshToken).toBe("rt_1");
-    });
-  });
-
-  describe("stale-token self-healing (session-expired fix)", () => {
-    const base = (): AuthTokens => ({
-      accessToken: "old_token",
-      refreshToken: "rt_1",
-      accessTokenExpiresAt: new Date(Date.now() - 1000).toISOString(),
-      user: { id: "u1", email: "user@example.com" },
-    });
-
-    it("ignores a 200 refresh response without an access token and keeps the session", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      setAuthSession(base());
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ error: "something broke" }),
-      }) as any;
-      expect(await refreshAuthSession()).toBeNull();
-      // session untouched — no zombie overwrite, no sign-out
-      expect(getAuthSession()?.refreshToken).toBe("rt_1");
-      expect(getAuthSession()?.accessToken).toBe("old_token");
-      expect(warn.mock.calls.flat().join(" ")).toContain("no access token");
-    });
-
-    it("does not let a refresh response wipe expiry metadata with nulls", async () => {
-      setAuthSession(base());
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          accessToken: "new_token",
-          refreshToken: "rt_2",
-          accessTokenExpiresAt: null,
-          user: null,
-        }),
-      }) as any;
-      const res = await refreshAuthSession();
-      expect(res?.accessToken).toBe("new_token");
-      const stored = getAuthSession();
-      expect(stored?.refreshToken).toBe("rt_2");
-      // null expiry was skipped and a conservative one synthesized
-      expect(getSessionExpiryMs(stored) ?? 0).toBeGreaterThan(Date.now());
-      // user survived the null
-      expect(stored?.user.id).toBe("u1");
-    });
-
-    it("proactively refreshes an old session whose expiry metadata is missing", async () => {
-      vi.useFakeTimers();
-      try {
-        setAuthSession({
-          accessToken: "stale_no_metadata",
-          refreshToken: "rt_nm",
-          accessTokenExpiresAt: undefined as unknown as string,
-          user: { id: "u1", email: "user@example.com" },
-        });
-        // age the in-memory session past the unknown-expiry refresh threshold
-        vi.setSystemTime(Date.now() + 6 * 60_000);
-        globalThis.fetch = vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({
-            accessToken: "fresh_no_metadata",
-            refreshToken: "rt_nm2",
-            accessTokenExpiresAt: new Date(Date.now() + 1800_000).toISOString(),
-          }),
-        }) as any;
-        const token = await getValidAccessToken();
-        expect(token).toBe("fresh_no_metadata");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("returns the current token (no crash) when the unknown-expiry refresh fails", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      vi.useFakeTimers();
-      try {
-        setAuthSession({
-          accessToken: "stale_keep",
-          refreshToken: "rt_k",
-          accessTokenExpiresAt: undefined as unknown as string,
-          user: { id: "u1", email: "user@example.com" },
-        });
-        vi.setSystemTime(Date.now() + 6 * 60_000);
-        globalThis.fetch = vi.fn().mockResolvedValue({
-          ok: false,
-          status: 500,
-        }) as any;
-        const token = await getValidAccessToken();
-        expect(token).toBe("stale_keep");
-      } finally {
-        vi.useRealTimers();
-        warn.mockRestore();
-      }
     });
   });
 });

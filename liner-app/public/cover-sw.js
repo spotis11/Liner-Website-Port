@@ -16,14 +16,7 @@ const COVER_HOSTS = [
   "yandex-images.clstorage.net",
 ];
 
-// gstatic covers arrive same-origin through /api/fetch?u=<gstatic-url>
-// (www.gstatic.com sends no CORS headers, so the app proxies them) —
-// unwrap the target so they cache here like direct cover hosts
-const PROXIED_COVER_HOSTS = ["gstatic.com"];
-
-function hostInList(hostname, list) {
-  return list.some((h) => hostname === h || hostname.endsWith("." + h));
-}
+const inFlight = new Map();
 
 function isCoverRequest(url) {
   try {
@@ -35,23 +28,13 @@ function isCoverRequest(url) {
     ) {
       return false;
     }
-    if (parsed.pathname === "/api/fetch") {
-      const target = parsed.searchParams.get("u");
-      if (target) {
-        try {
-          if (hostInList(new URL(target).hostname, PROXIED_COVER_HOSTS)) {
-            return true;
-          }
-        } catch {}
-      }
-    }
-    return hostInList(parsed.hostname, COVER_HOSTS);
+    return COVER_HOSTS.some(
+      (h) => parsed.hostname === h || parsed.hostname.endsWith("." + h),
+    );
   } catch {
     return false;
   }
 }
-
-const inFlight = new Map();
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

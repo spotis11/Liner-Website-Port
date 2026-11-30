@@ -5,8 +5,7 @@ import type { Track } from "@/shared/types";
 
 vi.mock("@/features/library/hooks", () => ({
   useIsTrackLiked: () => false,
-  useLikeTrack: () => ({ mutate: vi.fn() }),
-  useUnlikeTrack: () => ({ mutate: vi.fn() }),
+  useToggleTrackLike: () => vi.fn(),
 }));
 
 vi.mock("@/features/covers", () => ({
@@ -43,6 +42,10 @@ vi.mock("@/features/player/engine/playerEngine", async () => {
 });
 
 import { usePlayerStore } from "@/features/player/store/playerStore";
+import {
+  DEFAULT_ACCENT,
+  useAccentStore,
+} from "@/features/settings/store/accentStore";
 import { useOverlaySync } from "./useOverlaySync";
 
 const TICK_MS = 250;
@@ -158,6 +161,16 @@ describe("useOverlaySync ipc volume", () => {
 
     act(() => usePlayerStore.getState().setCurrentTrack(track("b"), 1));
     expect(sent.at(-1)).toMatchObject({ positionMs: 0, track: { id: "b" } });
+  });
+
+  it("sends a newly picked accent to the overlay", () => {
+    mount();
+    expect(sent.at(-1)).toMatchObject({ accent: DEFAULT_ACCENT });
+    sent = [];
+    act(() => useAccentStore.getState().setAccent("#FF4545"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ accent: "#FF4545" });
+    act(() => useAccentStore.getState().setAccent(DEFAULT_ACCENT));
   });
 
   it("treats a speed change as a resync point", () => {

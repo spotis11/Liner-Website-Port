@@ -1,4 +1,7 @@
 import { linerDb } from "@/shared/storage/linerDb";
+import { useLocalLibraryStore } from "@/features/library/local/store/localLibraryStore";
+import { useSavedTracksStore } from "@/features/library/saved/store/savedTracksStore";
+import { useCachedTracksStore } from "@/features/library/cached/store/cachedTracksStore";
 import {
   audioCache,
   DEFAULT_AUDIO_CACHE_LIMIT_BYTES,
@@ -33,12 +36,14 @@ const PRESERVED_STORAGE_KEYS = new Set([
 ]);
 
 export type StorageCategoryId =
-  "covers" | "audio" | "lyrics" | "metadata" | "liked";
+  "covers" | "audio" | "lyrics" | "metadata" | "local" | "liked" | "shared";
 
 export type StorageCategoryGroup = "music" | "cache";
 
 export const LIBRARY_CATEGORY_IDS: ReadonlySet<StorageCategoryId> = new Set([
+  "local",
   "liked",
+  "shared",
 ]);
 
 export interface StorageCategoryItem {
@@ -322,14 +327,36 @@ export async function getStorageAnalytics(): Promise<StorageAnalytics> {
     }
   }
 
+  let localBytes = 0;
+  let localCount = 0;
+  if (typeof window !== "undefined" && window.linerElectron?.localTracksUsage) {
+    try {
+      const usage = await window.linerElectron.localTracksUsage();
+      localBytes = usage.bytes;
+      localCount = usage.count;
+    } catch {}
+  }
+
   let likedBytes = 0;
   let likedCount = 0;
+  let sharedBytes = 0;
+  let sharedCount = 0;
   let freeBytes: number | undefined;
   if (typeof window !== "undefined" && window.linerElectron?.savedTracksUsage) {
     try {
-      const usage = await window.linerElectron.savedTracksUsage();
-      likedBytes = usage.bytes;
-      likedCount = usage.count;
+      const claimedIds = useSavedTracksStore
+        .getState()
+        .records.map((record) => record.trackId);
+      const [usage, claimed] = await Promise.all([
+        window.linerElectron.savedTracksUsage(),
+        claimedIds.length > 0 && window.linerElectron.savedTracksUsageOf
+          ? window.linerElectron.savedTracksUsageOf(claimedIds)
+          : Promise.resolve({ count: 0, bytes: 0 }),
+      ]);
+      likedBytes = claimed.bytes;
+      likedCount = claimed.count;
+      sharedCount = Math.max(0, usage.count - claimed.count);
+      sharedBytes = sharedCount > 0 ? Math.max(0, usage.bytes - likedBytes) : 0;
       if (usage.freeBytes !== null) freeBytes = usage.freeBytes;
     } catch {}
   }
@@ -388,11 +415,27 @@ export async function getStorageAnalytics(): Promise<StorageAnalytics> {
       group: "cache",
     },
     {
+      id: "local",
+      labelKey: "settings.storage.categories.local",
+      bytes: localBytes,
+      count: localCount,
+      color: "#047857",
+      group: "music",
+    },
+    {
       id: "liked",
       labelKey: "settings.storage.categories.liked",
       bytes: likedBytes,
       count: likedCount,
       color: "#34D399",
+      group: "music",
+    },
+    {
+      id: "shared",
+      labelKey: "settings.storage.categories.shared",
+      bytes: sharedBytes,
+      count: sharedCount,
+      color: "#6EE7B7",
       group: "music",
     },
   ];
@@ -423,6 +466,9 @@ export async function clearStorageCategories(
   categoryIds: StorageCategoryId[],
 ): Promise<void> {
   const set = new Set(categoryIds);
+  if (set.has("local")) {
+    await useLocalLibraryStore.getState().removeAll();
+  }
   const isAllCategories =
     set.has("audio") &&
     set.has("covers") &&
@@ -501,6 +547,13 @@ export async function clearStorageCategories(
   }
 }
 
+export async function removeTrackFromCache(trackId: string): Promise<void> {
+  await useCachedTracksStore.getState().remove(trackId);
+  lyricsCache.delete(trackId);
+  await linerDb.deleteLyrics(trackId);
+  await refreshStorageAnalytics(true).catch(() => null);
+}
+
 export async function openCacheFolder(): Promise<boolean> {
   if (typeof window !== "undefined" && window.linerElectron?.openCacheFolder) {
     return window.linerElectron.openCacheFolder();
@@ -551,6 +604,24 @@ function writePersistedAnalytics(data: StorageAnalytics): void {
 
 let cachedStorageAnalytics: StorageAnalytics | null = readPersistedAnalytics();
 let inflightAnalytics: Promise<StorageAnalytics> | null = null;
+const analyticsListeners = new Set<(data: StorageAnalytics) => void>();
+
+export function subscribeStorageAnalytics(
+  listener: (data: StorageAnalytics) => void,
+): () => void {
+  analyticsListeners.add(listener);
+  return () => {
+    analyticsListeners.delete(listener);
+  };
+}
+
+export function forgetStorageAnalytics(): void {
+  cachedStorageAnalytics = null;
+  if (typeof window === "undefined" || !window.sessionStorage) return;
+  try {
+    sessionStorage.removeItem(CACHE_ANALYTICS_STORAGE_KEY);
+  } catch {}
+}
 
 // returns cached analytics synchronously if available
 export function getCachedStorageAnalytics(): StorageAnalytics | null {
@@ -571,6 +642,7 @@ export async function refreshStorageAnalytics(
     const data = await request;
     cachedStorageAnalytics = data;
     writePersistedAnalytics(data);
+    for (const listener of analyticsListeners) listener(data);
     return data;
   } finally {
     if (inflightAnalytics === request) {

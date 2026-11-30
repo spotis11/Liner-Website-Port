@@ -21,9 +21,7 @@ export interface ProfileAudioOptions {
   preferredCodec?: "opus" | "aac";
 }
 
-// Shared with innertubeVideo.ts — the music-video backdrop posts the exact
-// same player request and deciphers its video formats with the same key.
-export function playerBody(
+function playerBody(
   videoId: string,
   player: WebPlayer | null,
 ): Record<string, unknown> {
@@ -43,7 +41,7 @@ export function playerBody(
   };
 }
 
-export async function formatStreamUrl(
+async function streamUrl(
   format: AudioFormat,
   player: WebPlayer | null,
 ): Promise<string> {
@@ -78,7 +76,7 @@ export async function resolveWithProfile(
       `${profile.clientName} returned no direct audio formats.`,
       502,
     );
-  const url = await formatStreamUrl(best, player);
+  const url = await streamUrl(best, player);
   if (!url)
     throw new InnertubeError(
       `${profile.clientName} stream url could not be deciphered.`,

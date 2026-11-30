@@ -1,6 +1,5 @@
 import type { Lyric } from "@braccato/parsers";
 import { lineSyncedParts, tokenize } from "./tokens";
-import { translationTokens } from "./translationTiming";
 import type { LineAlign, LyricLineModel, LyricsModel } from "./types";
 
 const RICHSYNC_SHIFT_MS = 150;
@@ -37,32 +36,17 @@ function subtitleOf(line: Lyric): string | null {
   return text && text.trim() ? text.trim() : null;
 }
 
-function translationTextOf(line: Lyric): string | null {
-  const text = line.translation?.text;
-  return text && text.trim() ? text.trim() : null;
+function hasTiming(lyrics: Lyric[]): boolean {
+  return lyrics.some((line) => line.startTimeMs !== 0 || line.durationMs !== 0);
 }
 
 export function buildLines(lyrics: Lyric[]): LyricsModel {
   const lines = lyrics.map((line, index): LyricLineModel => {
     const words = line.words ?? "";
-    const nextStart = lyrics[index + 1]?.startTimeMs;
-    // For line-level LRC (from lrclib), durationMs is usually 0 — use the next
-    // line's start as the end boundary so lineSyncedParts can distribute real
-    // per-word durations. Last line falls back to a 3 s window.
-    const endMs =
-      nextStart !== undefined
-        ? nextStart
-        : line.startTimeMs + (line.durationMs || 3000);
     const parts =
       line.parts && line.parts.length > 0
         ? line.parts
-        : lineSyncedParts(words, line.startTimeMs, endMs);
-    // The subtitle's direction comes from the SUBTITLE's own script: an
-    // Arabic song translated into Tagalog/English must lay the Latin
-    // subtitle LTR (reusing the line's `rtl` mirrored every word — the
-    // "Arabic songs read backwards" report), and the reverse case (English
-    // song → Arabic translation) must lay it RTL.
-    const subtitleText = subtitleOf(line);
+        : lineSyncedParts(words, line.startTimeMs);
     return {
       startMs: line.startTimeMs,
       durationMs: line.durationMs,
@@ -72,19 +56,12 @@ export function buildLines(lyrics: Lyric[]): LyricsModel {
       rtl: isRtl(words),
       instrumental: Boolean(line.isInstrumental),
       tokens: line.isInstrumental ? [] : tokenize(parts),
-      subtitle: subtitleText,
-      subtitleRtl: isRtl(subtitleText ?? ""),
-      // The AI translation sings with the original line's windows — word
-      // sweeps copied from richsync parts, or the line-synced proportional
-      // split. Static string fallback stays for untimed lines.
-      subtitleTokens:
-        line.isInstrumental || !translationTextOf(line)
-          ? []
-          : translationTokens(parts, translationTextOf(line) ?? ""),
+      subtitle: subtitleOf(line),
     };
   });
   return {
     lines,
     shiftMs: hasTimedParts(lyrics) ? RICHSYNC_SHIFT_MS : LINE_SYNC_SHIFT_MS,
+    timed: hasTiming(lyrics),
   };
 }

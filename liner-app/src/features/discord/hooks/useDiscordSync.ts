@@ -1,21 +1,108 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePlayerState } from "@/features/player/hooks/usePlayerState";
 import { useCoverSrc } from "@/features/covers";
 import {
   primaryArtistId as resolvePrimaryArtistId,
   useArtistAvatar,
 } from "@/features/artist";
-import { toMaxQualityAvatarUrl } from "@/shared/api";
+import { api, mediaUrl, toMaxQualityAvatarUrl } from "@/shared/api";
 import { getAuthSession } from "@/shared/api/auth-session";
-import type { DiscordRpcSettings, DiscordRpcStatePayload } from "../contracts";
+import type { DiscordRpcStatePayload } from "../contracts";
 import { useDiscordSettingsStore } from "../store/discordSettingsStore";
-import { discordGateway, toDiscordFetchableUrl } from "../lib/discordGateway";
+import { isLocalTrackId } from "@/shared/media/local";
 
+const YTIMG_RE = /^https?:\/\/i\.ytimg\.com\//i;
+const SQUARE_COVER_CACHE_LIMIT = 200;
+const squareCoverCache = new Map<string, string | null>();
+
+function needsSquareCoverLookup(url: string | undefined): boolean {
+  return !url || YTIMG_RE.test(url);
+}
+
+function normalizeDiscordCoverUrl(url: string): string {
+  // Upgrade tiny googleusercontent thumbnails (e.g. w120-h120) to crisp 544x544 square art
+  if (/googleusercontent\.com|ggpht\.com/i.test(url)) {
+    if (/=w\d+-h\d+/.test(url)) {
+      return url.replace(/=w\d+-h\d+(?:-[a-zA-Z0-9_-]+)*/, "=w544-h544-l90-rj");
+    }
+  }
+  return url;
+}
+
+function cacheSquareCover(trackId: string, url: string | null) {
+  squareCoverCache.delete(trackId);
+  squareCoverCache.set(trackId, url);
+  if (squareCoverCache.size > SQUARE_COVER_CACHE_LIMIT) {
+    const oldest = squareCoverCache.keys().next().value;
+    if (oldest !== undefined) squareCoverCache.delete(oldest);
+  }
+}
 
 export function useDiscordSync() {
   const player = usePlayerState();
   const currentTrack = player.currentTrack;
   const effectiveCover = useCoverSrc(currentTrack?.coverUrl);
+  const baseCover = effectiveCover || currentTrack?.coverUrl;
+  const [resolvedCover, setResolvedCover] = useState<{
+    trackId: string;
+    url: string | null;
+  } | null>(null);
+
+  // Wave/radio tracks often arrive without a cover URL or with a 4:3 letterboxed
+  // i.ytimg.com thumbnail (which Liner auto-crops in CSS, but Discord RPC renders raw).
+  // Look up the square YouTube Music / SoundCloud artwork once per track for Discord RPC.
+  useEffect(() => {
+    const trackId = currentTrack?.id;
+    if (
+      !trackId ||
+      isLocalTrackId(trackId) ||
+      !needsSquareCoverLookup(baseCover)
+    ) {
+      return;
+    }
+
+    if (squareCoverCache.has(trackId)) {
+      const cached = squareCoverCache.get(trackId) ?? null;
+      setResolvedCover((prev) =>
+        prev?.trackId === trackId && prev.url === cached
+          ? prev
+          : { trackId, url: cached },
+      );
+      return;
+    }
+
+    let cancelled = false;
+    void api
+      .getTrack(trackId)
+      .then((details) => {
+        if (cancelled) return;
+        const rawUrl = details.cover?.url ? mediaUrl(details.cover.url) : "";
+        const squareUrl =
+          rawUrl && !YTIMG_RE.test(rawUrl)
+            ? normalizeDiscordCoverUrl(rawUrl)
+            : null;
+        cacheSquareCover(trackId, squareUrl);
+        setResolvedCover({ trackId, url: squareUrl });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        cacheSquareCover(trackId, null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.id, baseCover]);
+
+  const discordCoverUrl =
+    currentTrack?.id &&
+    resolvedCover?.trackId === currentTrack.id &&
+    resolvedCover.url
+      ? resolvedCover.url
+      : baseCover
+        ? normalizeDiscordCoverUrl(baseCover)
+        : undefined;
+
   const primaryArtistId = resolvePrimaryArtistId(
     currentTrack?.artistId,
     currentTrack?.artistList,
@@ -24,43 +111,18 @@ export function useDiscordSync() {
   const artistAvatar =
     toMaxQualityAvatarUrl(rawArtistAvatar ?? undefined) || undefined;
 
-  const toSettingsSnapshot = (s: {
-    enabled: boolean;
-    statusDisplayType: DiscordRpcSettings["statusDisplayType"];
-    showArtwork: boolean;
-    showArtistSmallImage: boolean;
-    showTime: boolean;
-    showPaused: boolean;
-    showButton: boolean;
-    showDownloadButton: boolean;
-  }): DiscordRpcSettings => ({
-    enabled: s.enabled,
-    statusDisplayType: s.statusDisplayType,
-    showArtwork: s.showArtwork,
-    showArtistSmallImage: s.showArtistSmallImage,
-    showTime: s.showTime,
-    showPaused: s.showPaused,
-    showButton: s.showButton,
-    showDownloadButton: s.showDownloadButton,
-  });
-
   // Sync settings on mount
   useEffect(() => {
     const s = useDiscordSettingsStore.getState();
-    const snapshot = toSettingsSnapshot(s);
-    if (window.linerElectron?.discordUpdateSettings) {
-      window.linerElectron.discordUpdateSettings(snapshot);
-    } else {
-      // Web: push settings into the gateway client
-      discordGateway.updateSettings(snapshot);
-    }
-  }, []);
-
-  // Web: keep the gateway client in sync with settings changes
-  useEffect(() => {
-    if (window.linerElectron?.discordUpdateSettings) return; // desktop handles its own bridge
-    return useDiscordSettingsStore.subscribe((state) => {
-      discordGateway.updateSettings(toSettingsSnapshot(state));
+    window.linerElectron?.discordUpdateSettings?.({
+      enabled: s.enabled,
+      statusDisplayType: s.statusDisplayType,
+      showArtwork: s.showArtwork,
+      showArtistSmallImage: s.showArtistSmallImage,
+      showTime: s.showTime,
+      showPaused: s.showPaused,
+      showButton: s.showButton,
+      showDownloadButton: s.showDownloadButton,
     });
   }, []);
 
@@ -70,26 +132,6 @@ export function useDiscordSync() {
       const session = getAuthSession();
       if (!session) {
         window.linerElectron?.discordUpdateState?.({
-          status: "idle",
-          track: null,
-          positionMs: 0,
-          durationMs: 0,
-        });
-      }
-    };
-    window.addEventListener("auth:changed", handleAuthChange);
-    return () => {
-      window.removeEventListener("auth:changed", handleAuthChange);
-    };
-  }, []);
-
-  // Web fallback for the logout clear (gateway path)
-  useEffect(() => {
-    if (window.linerElectron?.discordUpdateState) return;
-    const handleAuthChange = () => {
-      const session = getAuthSession();
-      if (!session) {
-        discordGateway.pushState({
           status: "idle",
           track: null,
           positionMs: 0,
@@ -120,16 +162,12 @@ export function useDiscordSync() {
     coverUrl: undefined,
   });
 
-  // Push updates to Electron (desktop) or the web gateway client
+  // Push updates to Electron
   useEffect(() => {
+    if (!window.linerElectron?.discordUpdateState) return;
+
     const trackId = currentTrack?.id ?? null;
-    const rawCoverUrl = effectiveCover || currentTrack?.coverUrl;
-    // Discord's servers fetch this url — it must be absolute https, even when
-    // the app itself is browsed over http (falls back to the public origin).
-    const coverUrl =
-      rawCoverUrl && !window.linerElectron
-        ? (toDiscordFetchableUrl(rawCoverUrl, window.location.origin) ?? rawCoverUrl)
-        : rawCoverUrl;
+    const coverUrl = discordCoverUrl;
     const prev = lastStateRef.current;
     const now = Date.now();
 
@@ -148,8 +186,14 @@ export function useDiscordSync() {
       }
     }
 
-    // Only send an update if there's a meaningful change (prevents rate-limiting Discord RPC)
-    if (!trackChanged && !statusChanged && !avatarChanged && !coverChanged && !seeked) {
+    // Only send IPC if there's a meaningful change (prevents rate-limiting Discord RPC)
+    if (
+      !trackChanged &&
+      !statusChanged &&
+      !avatarChanged &&
+      !coverChanged &&
+      !seeked
+    ) {
       return;
     }
 
@@ -183,7 +227,7 @@ export function useDiscordSync() {
       status: player.status,
       track: currentTrack
         ? {
-            id: currentTrack.id,
+            id: isLocalTrackId(currentTrack.id) ? "" : currentTrack.id,
             title: currentTrack.title,
             artist: artistName,
             artistId: primaryArtistId,
@@ -197,24 +241,16 @@ export function useDiscordSync() {
         : null,
       positionMs: player.positionMs,
       durationMs: player.durationMs || currentTrack?.durationMs || 0,
-      artistImageUrl:
-        artistAvatar && !window.linerElectron
-          ? (toDiscordFetchableUrl(artistAvatar, window.location.origin) ?? artistAvatar)
-          : artistAvatar,
+      artistImageUrl: artistAvatar,
     };
 
-    if (window.linerElectron?.discordUpdateState) {
-      window.linerElectron.discordUpdateState(payload);
-    } else {
-      // Web: broadcast to the Discord gateway (self-bot RPC)
-      discordGateway.pushState(payload);
-    }
+    window.linerElectron.discordUpdateState(payload);
   }, [
     player.status,
     player.positionMs,
     player.durationMs,
     currentTrack,
-    effectiveCover,
+    discordCoverUrl,
     artistAvatar,
     primaryArtistId,
   ]);

@@ -6,7 +6,6 @@ import {
   AddLine,
 } from "@mingcute/react";
 import { useToast } from "@/shared/ui";
-import { ApiError } from "@/shared/api";
 import TextInput from "@/shared/ui/TextInput";
 import Dialog from "@/shared/ui/Dialog";
 import { DialogActions, DialogButton } from "@/shared/ui";
@@ -31,16 +30,13 @@ export default function AddToPlaylistModal() {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { data: playlistData, isLoading: playlistsLoading } = usePlaylistsList();
+  const { data: playlistData } = usePlaylistsList();
   const addTrack = useAddPlaylistTracks();
 
   const rawPlaylists = useMemo(
     () => track?.playlists ?? playlistData?.playlists ?? [],
     [track?.playlists, playlistData?.playlists],
   );
-  // cold cache: the list hook is still fetching — show a spinner instead of
-  // flashing the "no playlists yet" empty state for users who do have playlists
-  const playlistsPending = playlistsLoading && rawPlaylists.length === 0;
 
   const playlists = useMemo(() => {
     if (!searchQuery.trim()) return rawPlaylists;
@@ -86,19 +82,25 @@ export default function AddToPlaylistModal() {
     const targetPlaylist = playlists.find((p) => p.id === playlistId);
     setAddingTo(playlistId);
     try {
-      await addTrack.mutateAsync({ playlistId, trackId: track.id });
-      toast(t("common.added_to_playlist"), "checkmark", {
-        description: targetPlaylist?.title || undefined,
+      const result = await addTrack.mutateAsync({
+        playlistId,
+        trackId: track.id,
       });
-      close();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
+      if (result.duplicates > 0) {
         toast(t("common.track_already_in_playlist"), "error", {
           description: track.title || undefined,
         });
-      } else {
+      } else if (result.added === 0) {
+        // rejected: neither the client nor the server catalog knows the track
         toast(t("common.failed_add_playlist"), "error");
+      } else {
+        toast(t("common.added_to_playlist"), "checkmark", {
+          description: targetPlaylist?.title || undefined,
+        });
+        close();
       }
+    } catch {
+      toast(t("common.failed_add_playlist"), "error");
     } finally {
       setAddingTo(null);
     }
@@ -115,17 +117,18 @@ export default function AddToPlaylistModal() {
       open={open}
       onOpenChange={(next) => (!next ? close() : undefined)}
       maxWidth={400}
+      animateHeight
     >
       {/* outer gutters live here (12px); rows bleed only 8px on hover so
           cover art sits at the same 20px inset as the header text */}
       <div className="flex flex-col gap-[12px] px-[12px] pb-[12px]">
         <div className="px-[8px] pt-[4px]">
-          <h2 className="m-0 text-[18px] font-[600] tracking-[-0.01em] text-text-primary">
+          <h2 className="m-0 text-heading font-[600] tracking-[-0.01em] text-text-primary">
             {t("common.add_to_playlist")}
           </h2>
           {track && (
-            <div className="mt-[10px] flex items-center gap-[10px] rounded-md bg-bg-elevated/60 px-[10px] py-[8px]">
-              <div className="relative h-[40px] w-[40px] shrink-0 overflow-hidden rounded-md bg-bg-elevated flex items-center justify-center">
+            <div className="mt-[10px] flex items-center gap-[10px] rounded-control bg-bg-elevated/60 px-[10px] py-[8px]">
+              <div className="relative h-[40px] w-[40px] shrink-0 overflow-hidden rounded-control bg-bg-elevated flex items-center justify-center">
                 {track.coverUrl ? (
                   <CoverImage
                     src={track.coverUrl}
@@ -135,16 +138,16 @@ export default function AddToPlaylistModal() {
                     className="object-cover"
                   />
                 ) : (
-                  <span className="text-[15px] font-[600] text-text-tertiary">
+                  <span className="text-title font-[600] text-text-tertiary">
                     {track.title.charAt(0).toUpperCase()}
                   </span>
                 )}
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-[1px]">
-                <span className="truncate text-[13px] font-[500] text-text-primary">
+                <span className="truncate text-body font-[500] text-text-primary">
                   {track.title}
                 </span>
-                <span className="truncate text-[12px] text-text-tertiary">
+                <span className="truncate text-caption text-text-tertiary">
                   {track.artists}
                 </span>
               </div>
@@ -171,7 +174,7 @@ export default function AddToPlaylistModal() {
                   </button>
                 ) : null
               }
-              className="!h-[36px] w-full rounded-md !border-transparent bg-bg-elevated text-[13px]"
+              className="!h-[36px] w-full rounded-control !border-transparent bg-bg-elevated text-body"
             />
           </div>
         )}
@@ -196,7 +199,7 @@ export default function AddToPlaylistModal() {
                 type="button"
                 disabled={addingTo !== null}
                 onClick={() => handleAddToPlaylist(playlist.id)}
-                className="flex items-center gap-[12px] p-[8px] rounded-md transition-colors hover:bg-bg-elevated active:bg-border-alpha-14 text-left group w-full border-none bg-transparent cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-[12px] p-[8px] rounded-control transition-colors hover:bg-bg-elevated active:bg-border-alpha-14 text-left group w-full border-none bg-transparent cursor-pointer disabled:opacity-50"
               >
                 <div className="relative h-[44px] w-[44px] rounded-lg bg-bg-elevated overflow-hidden shrink-0 flex items-center justify-center">
                   {playlist.coverUrl ? (
@@ -213,10 +216,10 @@ export default function AddToPlaylistModal() {
                 </div>
 
                 <div className="flex flex-col gap-[1px] min-w-0 flex-1">
-                  <span className="text-[13px] font-[500] text-text-primary truncate">
+                  <span className="text-body font-[500] text-text-primary truncate">
                     {playlist.title}
                   </span>
-                  <span className="text-[12px] text-text-tertiary tabular-nums">
+                  <span className="text-caption text-text-tertiary tabular-nums">
                     {t("common.tracks", { count: playlist.trackCount })}
                   </span>
                 </div>
@@ -230,16 +233,12 @@ export default function AddToPlaylistModal() {
                 )}
               </button>
             ))
-          ) : playlistsPending ? (
-            <div className="mx-[8px] flex items-center justify-center gap-[10px] rounded-md bg-bg-elevated/60 px-[12px] py-[24px]">
-              <span className="h-[16px] w-[16px] animate-spin rounded-full border-[2px] border-text-tertiary border-t-text-primary" />
-            </div>
           ) : (
-            <div className="mx-[8px] flex flex-col items-center gap-[8px] rounded-md bg-bg-elevated/60 px-[12px] py-[24px] text-center">
+            <div className="mx-[8px] flex flex-col items-center gap-[8px] rounded-control bg-bg-elevated/60 px-[12px] py-[24px] text-center">
               <span className="flex h-[36px] w-[36px] items-center justify-center rounded-full bg-bg-elevated text-text-tertiary">
                 <PlaylistFill size={18} />
               </span>
-              <p className="m-0 text-[13px] text-text-secondary">
+              <p className="m-0 text-body text-text-secondary">
                 {searchQuery
                   ? t("common.try_another_search_clear")
                   : t("common.no_playlists_yet")}

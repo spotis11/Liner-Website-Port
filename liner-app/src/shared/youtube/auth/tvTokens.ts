@@ -13,18 +13,7 @@ export interface YoutubeAuthTokens {
 
 export type TvTokenResult =
   | { status: "granted"; tokens: YoutubeAuthTokens }
-  | { status: "failed"; error: string; retryable: boolean };
-
-// Errors that mean Google permanently rejected this client/code — retrying
-// cannot succeed, so the caller should surface them instead of looping.
-const TERMINAL_TOKEN_ERRORS = new Set([
-  "invalid_client",
-  "invalid_grant",
-  "unauthorized_client",
-  "access_denied",
-  "unsupported_grant_type",
-  "invalid_scope",
-]);
+  | { status: "failed"; error: string };
 
 export class YoutubeAuthError extends Error {
   constructor(public readonly code: string) {
@@ -39,19 +28,12 @@ function parseTokenResponse(
 ): TvTokenResult {
   const record = asRecord(body);
   const error = stringValue(record?.error);
-  if (error)
-    return {
-      status: "failed",
-      error,
-      retryable: !TERMINAL_TOKEN_ERRORS.has(error),
-    };
+  if (error) return { status: "failed", error };
   const accessToken = stringValue(record?.access_token);
   const refreshToken =
     stringValue(record?.refresh_token) ?? fallbackRefreshToken;
   if (!accessToken || !refreshToken) {
-    // A 5xx proxy/upstream body (or truncated payload) is transport noise —
-    // the device grant stays valid, so the caller can simply poll again.
-    return { status: "failed", error: "invalid_response", retryable: true };
+    return { status: "failed", error: "invalid_response" };
   }
   const scope = stringValue(record?.scope);
   return {
@@ -71,28 +53,16 @@ export async function requestTvToken(
   signal?: AbortSignal,
   fallbackRefreshToken?: string,
 ): Promise<TvTokenResult> {
-  let response: Response;
-  try {
-    response = await fetch(TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(grant),
-      signal,
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    // Network-level failure (stale socket through the web proxy, etc.):
-    // retrying the same poll is always safe — nothing was consumed.
-    return { status: "failed", error: "network_error", retryable: true };
-  }
+  const response = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(grant),
+    signal,
+  });
   const body = (await response.json().catch(() => null)) as unknown;
   const result = parseTokenResponse(body, fallbackRefreshToken);
   if (result.status === "granted" && !response.ok) {
-    return {
-      status: "failed",
-      error: `http_${response.status}`,
-      retryable: response.status >= 500,
-    };
+    return { status: "failed", error: `http_${response.status}` };
   }
   return result;
 }

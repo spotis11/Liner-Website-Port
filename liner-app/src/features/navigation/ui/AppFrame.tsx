@@ -13,6 +13,7 @@ import {
   collectionPath,
   collectionPreviewState,
 } from "@/features/collection/lib/collectionPreview";
+import { openRelease } from "@/features/collection/lib/openRelease";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Search3Line,
@@ -20,17 +21,18 @@ import {
   GridFill,
   Music2Fill,
   User2Fill,
+  Group2Fill,
   AlbumFill,
   PlaylistFill,
 } from "@mingcute/react";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
-import { useSidebarCollapseStore } from "@/widgets/sidebar";
 import { cn } from "@/shared/lib";
+import { requestOpenProfile } from "@/shared/utils/openProfile";
+import WindowControlsNotch from "./WindowControlsNotch";
 import RightDrawer from "./RightDrawer";
 import { FullscreenRouteContext } from "../fullscreenRouteContext";
 import DynamicBlurBackground from "./DynamicBlurBackground";
-import AmbientTopGlow from "./AmbientTopGlow";
 import { useGlobalShortcuts } from "../hooks/useGlobalShortcuts";
 import { useDisableButtonFocus } from "../hooks/useDisableButtonFocus";
 import { useWindowPresence } from "../hooks/useWindowPresence";
@@ -41,6 +43,7 @@ import {
   useSearchArtists,
   useSearchAlbums,
   useSearchPlaylists,
+  useSearchProfiles,
 } from "@/features/search/hooks";
 import { mediaUrl, toClientTrack, toMaxQualityAvatarUrl } from "@/shared/api";
 import {
@@ -48,7 +51,6 @@ import {
   playerEngine,
   MiniPlayer,
   usePlayerStore,
-  attachMiniPipAutoBehavior,
 } from "@/features/player";
 import SearchResultsList from "@/features/search/ui/SearchResultsList";
 import { SearchHistoryList, useSearchHistoryStore } from "@/features/search";
@@ -65,29 +67,23 @@ import {
   CreatePlaylistModal,
   useModalStore,
 } from "@/features/library";
-import {
-  SettingsModal,
-  useCustomizationStore,
-  useHasCustomBackground,
-  useHasPageBackdrop,
-  useClassicSurfaces,
-  useEffectiveCoverGlow,
-} from "@/features/settings";
+import { SettingsModal, useEffectiveCoverGlow } from "@/features/settings";
 import { UpdateModal, UpdateToastBridge } from "@/features/updater";
 import { YoutubeSignInNotice } from "@/features/youtube-auth";
-import { AnnouncementPopup } from "@/features/announcements";
 import { ChangelogModal } from "@/features/changelog";
 import { HumanCheckNotice } from "@/features/human-check";
-import { useOfflineModeStore } from "@/features/connectivity";
-import "./mobile-liquid-glass.css";
 
 interface AppFrameProps {
   children: React.ReactNode;
 }
 
 const RIGHT_DRAWER_WIDTH = 440;
-const SIDEBAR_WIDTH = 232;
+const SIDEBAR_WIDTH = 52;
 const SHELL_EDGE_GAP = 6;
+const RIGHT_DRAWER_TRANSITION = {
+  duration: 0.28,
+  ease: [0.22, 1, 0.36, 1],
+} as const;
 const SEARCH_QUERY_CACHE_TTL_MS = 60_000;
 const LEGACY_LAYOUT_STORAGE_KEYS = [
   "liner_right_sidebar",
@@ -110,9 +106,7 @@ const AppOverlays = memo(function AppOverlays() {
       <SettingsModal />
       <UpdateModal />
       <YoutubeSignInNotice />
-      <UpdateToastBridge />
       <ChangelogModal />
-      <AnnouncementPopup />
       {/* cloudflare's check when the edge challenges an api call after sign-in;
           the login page mounts its own */}
       <HumanCheckNotice />
@@ -133,16 +127,6 @@ export default function AppFrame({ children }: AppFrameProps) {
   const closeSearch = useModalStore((state) => state.closeSearch);
   const toggleSearch = useModalStore((state) => state.toggleSearch);
   const openSettings = useModalStore((state) => state.openSettings);
-  const offline = useOfflineModeStore((state) => state.offline);
-  // sidebar collapse rail (Liner new UI) — the aside width tweens with it
-  const sidebarCollapsed = useSidebarCollapseStore(
-    (state) => state.collapsed,
-  );
-
-  // Spotify-style miniplayer: detect tab switches / Chrome media controls and
-  // pop the floating mini player window (Chromium only — silently no-ops
-  // elsewhere). Returns its detach function for unmount cleanup.
-  useEffect(() => attachMiniPipAutoBehavior(), []);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [queuePopupOpen, setQueuePopupOpen] = useState(false);
@@ -158,10 +142,6 @@ export default function AppFrame({ children }: AppFrameProps) {
       navigate("/", { replace: true });
     }
   }, [pathname, openSettings, navigate]);
-
-  useEffect(() => {
-    if (offline && searchOpen) closeSearch();
-  }, [offline, searchOpen, closeSearch]);
 
   useEffect(() => {
     for (const key of LEGACY_LAYOUT_STORAGE_KEYS) {
@@ -241,17 +221,19 @@ export default function AppFrame({ children }: AppFrameProps) {
   }, [searchOpen, updateSearchMask]);
 
   const miniPlayerContainerRef = useRef<HTMLDivElement>(null);
-  const sidebarRef = useRef<HTMLElement>(null);
+  const sidebarRef = useRef<HTMLDivElement>(null);
   const searchScrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  type SearchFilterKey = "all" | "tracks" | "artists" | "albums" | "playlists";
+  type SearchFilterKey =
+    "all" | "tracks" | "artists" | "albums" | "playlists" | "users";
   const filterKeys: SearchFilterKey[] = [
     "all",
     "tracks",
     "artists",
     "albums",
     "playlists",
+    "users",
   ];
   const filterLabels: Record<SearchFilterKey, string> = {
     all: t("common.all"),
@@ -259,6 +241,7 @@ export default function AppFrame({ children }: AppFrameProps) {
     artists: t("common.artists"),
     albums: t("common.albums"),
     playlists: t("common.playlists"),
+    users: t("common.users"),
   };
 
   const [activeFilter, setActiveFilter] = useState<SearchFilterKey>("all");
@@ -267,6 +250,7 @@ export default function AppFrame({ children }: AppFrameProps) {
   const isArtistSearchFilter = activeFilter === "artists";
   const isAlbumSearchFilter = activeFilter === "albums";
   const isPlaylistSearchFilter = activeFilter === "playlists";
+  const isUserSearchFilter = activeFilter === "users";
   const hasSearchQuery = searchQuery.trim().length > 0;
   const isFullscreenRoute = pathname === "/player";
   const isFullscreenPlayer = isFullscreenRoute || fullscreenPlayerOpen;
@@ -404,12 +388,32 @@ export default function AppFrame({ children }: AppFrameProps) {
     debounceMs: 320,
   });
 
+  const {
+    profiles: profileResults,
+    loading: profileLoading,
+    hasLoaded: profileHasLoaded,
+    runNow: runProfileSearchNow,
+  } = useSearchProfiles(searchQuery, {
+    enabled: searchOpen && isUserSearchFilter,
+    limit: 20,
+    debounceMs: 250,
+  });
+
   const searchResults = useMemo(() => {
     if (isAllSearchFilter) {
       return allResults.map((item: any) => {
+        if (item.type === "profile") {
+          return {
+            ...item,
+            _type: "profile",
+            coverUrl: item.coverUrl ? mediaUrl(item.coverUrl) : "",
+          };
+        }
         const coverUrl = item.cover
           ? mediaUrl(item.cover.url)
-          : (item.coverUrl ?? "");
+          : item.coverUrl
+            ? mediaUrl(item.coverUrl)
+            : "";
         if (item.type === "track") {
           const clientTrack = toClientTrack(item);
           return {
@@ -449,7 +453,7 @@ export default function AppFrame({ children }: AppFrameProps) {
           ...item,
           _type: item.type,
           coverUrl,
-          artists: item.author ?? item.artists ?? "",
+          artists: item.author ?? item.owner ?? item.artists ?? "",
           artistId: item.artists?.[0]?.id,
           artistList: Array.isArray(item.artists)
             ? item.artists.map((a: any) => ({ id: a.id, name: a.name }))
@@ -498,7 +502,18 @@ export default function AppFrame({ children }: AppFrameProps) {
       return playlistResults.map((p: any) => ({
         ...p,
         _type: "playlist",
-        coverUrl: p.cover ? mediaUrl(p.cover.url) : (p.coverUrl ?? ""),
+        coverUrl: p.cover
+          ? mediaUrl(p.cover.url)
+          : p.coverUrl
+            ? mediaUrl(p.coverUrl)
+            : "",
+      }));
+    if (isUserSearchFilter)
+      return profileResults.map((u) => ({
+        ...u,
+        _type: "profile",
+        title: u.displayName || (u.username ? `@${u.username}` : ""),
+        coverUrl: u.avatarUrl ? mediaUrl(u.avatarUrl) : "",
       }));
     return [];
   }, [
@@ -507,11 +522,13 @@ export default function AppFrame({ children }: AppFrameProps) {
     isArtistSearchFilter,
     isAlbumSearchFilter,
     isPlaylistSearchFilter,
+    isUserSearchFilter,
     allResults,
     trackResults,
     artistResults,
     albumResults,
     playlistResults,
+    profileResults,
   ]);
 
   const searchLoading = isAllSearchFilter
@@ -522,7 +539,9 @@ export default function AppFrame({ children }: AppFrameProps) {
         ? artistLoading
         : isAlbumSearchFilter
           ? albumLoading
-          : playlistLoading;
+          : isPlaylistSearchFilter
+            ? playlistLoading
+            : profileLoading;
 
   const searchHasLoaded = isAllSearchFilter
     ? allHasLoaded
@@ -532,7 +551,9 @@ export default function AppFrame({ children }: AppFrameProps) {
         ? artistHasLoaded
         : isAlbumSearchFilter
           ? albumHasLoaded
-          : playlistHasLoaded;
+          : isPlaylistSearchFilter
+            ? playlistHasLoaded
+            : profileHasLoaded;
 
   const isSearchEmpty =
     searchQuery.trim().length >= 2 &&
@@ -549,6 +570,7 @@ export default function AppFrame({ children }: AppFrameProps) {
     if (isArtistSearchFilter) runArtistSearchNow();
     if (isAlbumSearchFilter) runAlbumSearchNow();
     if (isPlaylistSearchFilter) runPlaylistSearchNow();
+    if (isUserSearchFilter) runProfileSearchNow();
   };
 
   useEffect(() => {
@@ -654,6 +676,25 @@ export default function AppFrame({ children }: AppFrameProps) {
     (it: any) => {
       closeSearch();
       if (
+        it._type === "profile" ||
+        it.type === "profile" ||
+        activeFilter === "users"
+      ) {
+        const ref = it.username || it.id;
+        if (!ref) return;
+        addHistoryItem({
+          id: it.id,
+          type: "profile",
+          title:
+            it.title ||
+            it.displayName ||
+            (it.username ? `@${it.username}` : ""),
+          subtitle: it.username ? `@${it.username}` : t("common.users"),
+          coverUrl: it.coverUrl,
+          itemData: it,
+        });
+        requestOpenProfile(ref);
+      } else if (
         it._type === "artist" ||
         it.followers !== undefined ||
         activeFilter === "artists"
@@ -680,6 +721,10 @@ export default function AppFrame({ children }: AppFrameProps) {
           coverUrl: it.coverUrl,
           itemData: it,
         });
+        if (it.isLinerPlaylist) {
+          navigate(`/library/playlist?id=${encodeURIComponent(it.id)}`);
+          return;
+        }
         navigate(collectionPath("playlist", it.id), {
           state: collectionPreviewState({
             coverUrl: it.coverUrl,
@@ -701,13 +746,25 @@ export default function AppFrame({ children }: AppFrameProps) {
           coverUrl: it.coverUrl,
           itemData: it,
         });
-        navigate(collectionPath("album", it.id), {
-          state: collectionPreviewState({
-            coverUrl: it.coverUrl,
-            title: it.name || it.title,
-            subtitle: it.artists || it.artist,
-          }),
-        });
+        const albumTracks = Number(it.totalTracks ?? it.total_tracks);
+        void openRelease(
+          it.id,
+          () =>
+            navigate(collectionPath("album", it.id), {
+              state: collectionPreviewState({
+                coverUrl: it.coverUrl,
+                title: it.name || it.title,
+                subtitle: it.artists || it.artist,
+              }),
+            }),
+          {
+            trackCount: albumTracks > 0 ? albumTracks : undefined,
+            releaseType:
+              it.albumType === "single" || it.album_type === "single"
+                ? "single"
+                : undefined,
+          },
+        );
       }
     },
     [activeFilter, closeSearch, navigate, addHistoryItem, t],
@@ -742,19 +799,13 @@ export default function AppFrame({ children }: AppFrameProps) {
       (document.documentElement.getAttribute("data-theme") === "dark" ||
         (!document.documentElement.getAttribute("data-theme") &&
           window.matchMedia?.("(prefers-color-scheme: dark)")?.matches));
-  const backgroundImage = useCustomizationStore((s) => s.backgroundImage);
-  const backgroundBlur = useCustomizationStore((s) => s.backgroundBlur);
-  const backgroundDim = useCustomizationStore((s) => s.backgroundDim);
-  const hasCustomBg = useHasCustomBackground();
-  const hasPageBackdrop = useHasPageBackdrop();
-  const classicSurfaces = useClassicSurfaces();
+  const coverGlow = useEffectiveCoverGlow();
 
   return (
     <div
       ref={appFrameRef}
-      data-app-shell
       className={`app-shell-enter relative flex flex-col h-full w-full overflow-hidden p-1.5 gap-1.5 ${
-        hasCustomBg || isFullscreenPlayer ? "bg-black" : "bg-bg-canvas"
+        isFullscreenPlayer ? "bg-black" : "bg-bg-canvas"
       } ${isEdgeToEdge ? "rounded-none" : "rounded-item"}`}
       style={isEdgeToEdge ? undefined : { clipPath: "inset(0 round 12px)" }}
       onScroll={(e) => {
@@ -762,137 +813,108 @@ export default function AppFrame({ children }: AppFrameProps) {
         if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
       }}
     >
-      {hasCustomBg && backgroundImage ? (
-        <div
-          className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
-          aria-hidden="true"
-        >
-          <img
-            src={backgroundImage}
-            alt=""
-            className="absolute max-w-none object-cover select-none"
-            style={{
-              inset: -backgroundBlur * 2,
-              width: `calc(100% + ${backgroundBlur * 4}px)`,
-              height: `calc(100% + ${backgroundBlur * 4}px)`,
-              filter: backgroundBlur > 0 ? `blur(${backgroundBlur}px)` : undefined,
-            }}
-          />
-          {backgroundDim > 0 && (
-            <div
-              className="absolute inset-0 bg-black"
-              style={{ opacity: backgroundDim / 100 }}
-            />
-          )}
-        </div>
-      ) : classicSurfaces ? (
-        isDark ? (
-          <AmbientTopGlow />
-        ) : null
-      ) : (
-        <DynamicBlurBackground isDark={isDark} />
-      )}
-
-      <AnimatePresence>
-        {!isFullscreenPlayer && (
-          <motion.div
-            key="app-header-container"
-            data-app-header
-            initial={{ opacity: 1 }}
-            animate={{ left: sidebarCollapsed ? 88 : 244, opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
-            className="absolute right-1.5 top-1.5 z-[45]"
-          >
-            <Header
-              searchOpen={searchOpen}
-              onSearchToggle={handleSearchToggle}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       <div
         className={cn(
           "flex-1 min-h-0 flex flex-row w-full gap-1.5 overflow-hidden relative z-10",
           fullscreenPlayerOpen && fullscreenEffectsReady && "invisible",
         )}
       >
-        <motion.aside
+        <aside
           ref={sidebarRef}
-          data-app-sidebar
-          initial={false}
-          animate={{ width: sidebarCollapsed ? 76 : 232 }}
-          transition={{ duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
-          className="shrink-0 z-[45] relative flex flex-col"
+          className="w-[56px] shrink-0 z-[45] relative flex flex-col"
         >
           <Sidebar
             searchOpen={searchOpen}
             onSearchToggle={handleSearchToggle}
           />
-        </motion.aside>
+        </aside>
 
-        <div className="flex-1 flex flex-col min-w-0 h-full relative gap-1.5 overflow-hidden">
-            <main
-              data-app-main
+        <div className="flex-1 flex flex-col min-w-0 h-full relative gap-1 overflow-hidden">
+          <AnimatePresence>
+            {!isFullscreenPlayer && (
+              <motion.div
+                key="app-header-container"
+                initial={{ opacity: 1 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+                className="shrink-0 z-[45]"
+              >
+                <Header
+                  searchOpen={searchOpen}
+                  onSearchToggle={handleSearchToggle}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="flex-1 min-h-0 flex flex-col relative">
+            {/* the queue doesn't squeeze the page: the page keeps its width and is only
+              clipped on the right, the queue sits in the uncovered gap of the canvas */}
+            <motion.main
+              initial={false}
+              animate={{
+                clipPath: isRightDrawerOpen
+                  ? `inset(0px ${RIGHT_DRAWER_WIDTH + SHELL_EDGE_GAP}px 0px 0px round 14px)`
+                  : "inset(0px 0px 0px 0px round 14px)",
+              }}
+              transition={RIGHT_DRAWER_TRANSITION}
               className={cn(
-                // the header (nav arrows, search pill) floats over the page top,
-                // so pages start below it to keep the hero clear
-                "flex-1 min-w-0 flex flex-col relative h-full overflow-hidden [--page-inset-top:58px]",
-              "rounded-item",
-              shouldShowMiniPlayer && hasPageBackdrop
-                ? "[--page-inset-bottom:64px] [--floating-inset-bottom:70px]"
-                : "[--page-inset-bottom:0px] [--floating-inset-bottom:0px]",
-            )}
-          >
-            <div
-              ref={mainScrollRef}
-              className={`h-full ${
-                searchOpen || isFullscreenPlayer
-                  ? "overflow-hidden"
-                  : "overflow-y-auto"
-              }`}
+                // the header only sits on the right now, so pages start at the top:
+                // with their own 8px the hero lines up with the sidebar logo (16px)
+                "flex-1 min-w-0 flex flex-col relative h-full overflow-hidden bg-bg-primary [--page-inset-top:8px]",
+                "rounded-[14px]",
+                "[--page-inset-bottom:0px] [--floating-inset-bottom:0px]",
+              )}
             >
-              <div className="h-full w-full">
-                {isFullscreenRoute ? shellChildrenRef.current : children}
-              </div>
-            </div>
-
-            {searchOpen && (
+              {coverGlow ? <DynamicBlurBackground isDark={isDark} /> : null}
               <div
-                className="absolute inset-0 pointer-events-auto z-[30]"
-                onClick={() => closeSearch()}
-              />
-            )}
+                ref={mainScrollRef}
+                className={`relative z-10 h-full ${
+                  searchOpen || isFullscreenPlayer
+                    ? "overflow-hidden"
+                    : "overflow-y-auto"
+                }`}
+              >
+                <div className="h-full w-full">
+                  {isFullscreenRoute ? shellChildrenRef.current : children}
+                </div>
+              </div>
+
+              {searchOpen && (
+                <div
+                  className="absolute inset-0 pointer-events-auto z-[30]"
+                  onClick={() => closeSearch()}
+                />
+              )}
+            </motion.main>
 
             {!isFullscreenPlayer && (
               <AnimatePresence initial={false}>
                 {isRightDrawerOpen && (
                   <motion.aside
                     key="right-drawer"
-                    data-app-drawer
                     ref={queueDrawerRef}
-                    initial={{ x: RIGHT_DRAWER_WIDTH }}
+                    initial={{ x: RIGHT_DRAWER_WIDTH + SHELL_EDGE_GAP }}
                     animate={{ x: 0 }}
-                    exit={{ x: RIGHT_DRAWER_WIDTH }}
-                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                    className="pointer-events-auto absolute top-[56px] bottom-(--floating-inset-bottom) right-0 z-[50]"
+                    exit={{ x: RIGHT_DRAWER_WIDTH + SHELL_EDGE_GAP }}
+                    transition={RIGHT_DRAWER_TRANSITION}
+                    className="pointer-events-auto absolute top-0 bottom-0 right-0 z-[50]"
                     style={{ width: RIGHT_DRAWER_WIDTH }}
                   >
-                    <RightDrawer onClose={closeRightPanel} />
+                    <RightDrawer />
                   </motion.aside>
                 )}
               </AnimatePresence>
             )}
-          </main>
+          </div>
 
           {shouldShowMiniPlayer && (
             <div
               ref={miniPlayerContainerRef}
-              data-app-dock
               // Above the right drawer (z-50) so the player's volume/speed/queue
               // popups, which live in this stacking context, aren't hidden by it.
-              className={`relative z-[55] w-full shrink-0 ${hasPageBackdrop ? "-mt-[70px]" : ""}`}
+              className="relative z-[55] w-full shrink-0"
             >
               <MiniPlayer
                 embedded
@@ -1058,6 +1080,7 @@ export default function AppFrame({ children }: AppFrameProps) {
                       else if (key === "artists") Icon = User2Fill;
                       else if (key === "albums") Icon = AlbumFill;
                       else if (key === "playlists") Icon = PlaylistFill;
+                      else if (key === "users") Icon = Group2Fill;
 
                       return (
                         <button
@@ -1127,6 +1150,7 @@ export default function AppFrame({ children }: AppFrameProps) {
                             items={searchResults}
                             isArtistSearchFilter={isArtistSearchFilter}
                             isPlaylistSearchFilter={isPlaylistSearchFilter}
+                            isUserSearchFilter={isUserSearchFilter}
                             onPlayFromSearch={handlePlayFromSearch}
                             onNavigateItem={handleNavigateItem}
                             onScroll={updateSearchMask}
@@ -1170,6 +1194,14 @@ export default function AppFrame({ children }: AppFrameProps) {
       </AnimatePresence>
 
       <AppOverlays />
+      {isFullscreenPlayer && (
+        <div
+          data-theme="dark"
+          className="dark absolute top-1.5 right-1.5 z-[80]"
+        >
+          <WindowControlsNotch tone="glass" blur />
+        </div>
+      )}
     </div>
   );
 }

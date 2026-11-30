@@ -48,9 +48,14 @@ export const TimelineSlider = memo(function TimelineSlider({
     isDragging && scrubPosition !== null
       ? scrubPosition
       : Math.min(Math.max(0, positionMs), duration || Infinity);
+  // while playing the fill follows whole seconds, each step eased in, instead
+  // of twitching on every position update
+  const shownPosition = isDragging
+    ? currentPosition
+    : Math.floor(currentPosition / 1000) * 1000;
 
   const progress =
-    duration > 0 ? Math.min(1, Math.max(0, currentPosition / duration)) : 0;
+    duration > 0 ? Math.min(1, Math.max(0, shownPosition / duration)) : 0;
   const percentage = progress * 100;
 
   const calculatePositionFromPointer = useCallback(
@@ -157,7 +162,7 @@ export const TimelineSlider = memo(function TimelineSlider({
       onMouseLeave={() => setIsHovered(false)}
     >
       {showTime && (
-        <span className="text-[11px] tabular-nums text-text-tertiary w-[36px] text-right shrink-0 pr-[8px]">
+        <span className="text-[11px] leading-none [text-box:trim-both_cap_alphabetic] tabular-nums text-text-tertiary w-[36px] text-right shrink-0 pr-[8px]">
           {formatPlaybackTime(currentPosition)}
         </span>
       )}
@@ -171,8 +176,6 @@ export const TimelineSlider = memo(function TimelineSlider({
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
-        data-m3-slider
-        data-dragging={isDragging ? "true" : "false"}
         className="relative flex h-full flex-1 items-center cursor-pointer outline-none"
       >
         <motion.div
@@ -191,9 +194,8 @@ export const TimelineSlider = memo(function TimelineSlider({
           className={`relative w-full rounded-full overflow-hidden origin-center ${baseTrackHeights} ${trackClassName}`}
         >
           <div
-            data-m3-slider-fill
-            className={`absolute inset-0 rounded-full transition-transform ease-out ${
-              isDragging ? "duration-0" : "duration-100"
+            className={`absolute inset-0 rounded-full transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isDragging ? "duration-0" : "duration-[600ms]"
             } ${fillClassName || "bg-text-primary"}`}
             style={{
               transform: `translateX(${percentage - 100}%)`,
@@ -201,17 +203,10 @@ export const TimelineSlider = memo(function TimelineSlider({
             }}
           />
         </motion.div>
-        {/* M3 thumb — sibling of the (overflow-hidden) track so it can grow
-         * past it; invisible unless the material3 design layer is active */}
-        <span
-          aria-hidden
-          className="m3-slider-thumb"
-          style={{ left: `${percentage}%` }}
-        />
       </div>
 
       {showTime && (
-        <span className="text-[11px] tabular-nums text-text-tertiary w-[36px] shrink-0 pl-[8px]">
+        <span className="text-[11px] leading-none [text-box:trim-both_cap_alphabetic] tabular-nums text-text-tertiary w-[36px] shrink-0 pl-[8px]">
           {formatPlaybackTime(duration)}
         </span>
       )}

@@ -1,18 +1,22 @@
-export { playerRuntime } from "./engine/playerRuntime";
+export { playerRuntime, type PlayerNerdStats } from "./engine/playerRuntime";
 export {
   playerEngine,
   type PlayerStatus,
   type PlayerStatus as PlaybackStatus,
 } from "./engine/playerEngine";
-export {
-  isMiniPipSupported,
-  isMiniPipOpen,
-  openMiniPip,
-  closeMiniPip,
-  attachMiniPipAutoBehavior,
-} from "./engine/miniPipController";
 export { toVolumeGain, toVolumeLevel } from "./engine/volume";
-export { isRadioContext, nextRepeatMode } from "./engine/radioMode";
+export {
+  listAudioOutputDevices,
+  supportsAudioOutputSelection,
+  SYSTEM_DEFAULT_DEVICE_ID,
+  type AudioOutputDevice,
+  type AudioOutputSnapshot,
+} from "./engine/audioOutput";
+export {
+  isRadioContext,
+  isWaveContext,
+  nextRepeatMode,
+} from "./engine/radioMode";
 export {
   usePlayerStore,
   type AccentVariant,
@@ -22,6 +26,7 @@ export {
   type DefaultPlaybackContext,
   type RepeatMode,
 } from "./store/playerStore";
+export { useHiddenStore } from "./store/hiddenStore";
 export { usePlayerState } from "./hooks/usePlayerState";
 export { useAppIconSync } from "./hooks/useAppIconSync";
 export {
@@ -30,7 +35,6 @@ export {
 } from "./hooks/useSongMenuItems";
 
 export { default as MiniPlayer, type MiniPlayerProps } from "./ui/MiniPlayer";
-export { default as MiniPipPlayer, type MiniPipPlayerProps } from "./ui/MiniPipPlayer";
 export {
   FullscreenPlayer,
   default as PlayerPage,
@@ -48,4 +52,3 @@ export {
   SpeedPitchPicker,
   type SpeedPitchPickerProps,
 } from "./ui/SpeedPitchPicker";
-export { useGlassBlur } from "./store/visualModeStore";

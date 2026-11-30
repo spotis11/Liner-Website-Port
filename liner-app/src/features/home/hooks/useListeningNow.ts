@@ -2,9 +2,8 @@ import { useMemo } from "react";
 import { api, toClientTrack } from "@/shared/api";
 import type { Track } from "@/shared/types";
 import { freshFor, useCachedResource } from "@/shared/cache/useCachedResource";
-import { loadInnertubeHomeItems } from "./useInnertubeHome";
 
-const LISTENING_NOW_LIMIT = 10;
+const LISTENING_NOW_LIMIT = 9;
 const LISTENING_NOW_POLICY = {
   isFresh: freshFor(5 * 60_000),
   maxAgeMs: 24 * 60 * 60_000,
@@ -24,26 +23,11 @@ function rankOf(id: string): number {
 export function useListeningNow() {
   const { data, isLoading } = useCachedResource(
     "home:listening-now",
-    // the relay now serves explore/popular from the REAL Liner upstream
-    // (anonymous forward — the same trending the Liner desktop home shows);
-    // the YouTube Music feed (innertube "Quick picks") is only a last resort
-    // for when even that fails, and its geo-personalized feed can surface
-    // unrelated regional tracks, so it must never shadow real Liner data
     () =>
       api
         .getPopularTracks("12h", LISTENING_NOW_LIMIT)
         .then((response) =>
-          (response.items ?? []).map((entry) => toClientTrack(entry.track)),
-        )
-        .catch(() => [])
-        .then((tracks) =>
-          tracks.length > 0
-            ? tracks
-            : loadInnertubeHomeItems().then((feed) =>
-                feed.quickPicks
-                  .slice(0, LISTENING_NOW_LIMIT)
-                  .map((track) => toClientTrack(track)),
-              ),
+          response.items.map((entry) => toClientTrack(entry.track)),
         ),
     LISTENING_NOW_POLICY,
   );

@@ -17,8 +17,6 @@ import {
 } from "@/shared/ui";
 import { useListReorder } from "@/shared/hooks";
 import RightDrawerHeader from "./RightDrawerHeader";
-import { useBlockCustomizationStyle } from "@/features/settings/store/customizationStore";
-import { useLiquidGlassEnabled, LiquidGlassPane } from "@/features/liquid-glass";
 
 const QUEUE_ITEM_HEIGHT = 68;
 const REMOVE_FADE_MS = 180;
@@ -315,15 +313,10 @@ const QueueList = memo(function QueueList({
   );
 });
 
-export interface RightDrawerProps {
-  onClose?: () => void;
-}
-
-function RightDrawer({ onClose }: RightDrawerProps) {
+function RightDrawer() {
   const player = usePlayerState();
   const { t } = useTranslation();
   const queueScrollRef = useRef<HTMLDivElement>(null);
-  const drawerStyle = useBlockCustomizationStyle("sidebar");
   const [queueLimit, setQueueLimit] = useState(() =>
     Math.max(
       50,
@@ -379,17 +372,8 @@ function RightDrawer({ onClose }: RightDrawerProps) {
     prevQueueTrackIdRef.current = currentId;
   }, [player.currentTrack?.id, scrollQueueToCurrent]);
 
-  const liquidGlass = useLiquidGlassEnabled();
-
   return (
-    <div
-      data-liquid-ignore={liquidGlass ? "" : undefined}
-      className={`relative flex flex-col h-full w-full overflow-hidden rounded-[14px] select-none ${
-        liquidGlass ? "" : "bg-bg-glass backdrop-blur-[48px]"
-      }`}
-      style={drawerStyle}
-    >
-      {liquidGlass && <LiquidGlassPane />}
+    <div className="relative flex flex-col h-full w-full overflow-hidden rounded-[14px] select-none">
       <RightDrawerHeader
         trackCount={player.queue.length}
         shuffle={player.shuffle}
@@ -405,7 +389,6 @@ function RightDrawer({ onClose }: RightDrawerProps) {
           )
         }
         onClear={() => playerEngine.clearQueue()}
-        onClose={onClose}
       />
 
       <div className="flex-1 overflow-hidden relative z-10">

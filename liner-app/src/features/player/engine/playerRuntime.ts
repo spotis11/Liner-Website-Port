@@ -5,15 +5,21 @@ import { telemetry } from "@/shared/telemetry";
 import { linerDb, audioCache } from "@/shared/storage";
 import { isStandaloneAudioFile } from "@/shared/storage/audioFormat";
 import type { Track } from "@/shared/types";
+import { markLinerStreamFailed } from "@/shared/media/liner/linerPlayback";
+import { isLocalTrackId } from "@/shared/media/local";
+import { isSavedTrack } from "@/shared/media/saved";
 import { pitchShifter } from "./pitchShifter";
 import { FLAT_EQ, isEqActive } from "./equalizer";
-import { isSavedTrack } from "@/shared/media/saved";
+import {
+  applyAudioSink,
+  evaluateOutputChange,
+  listAudioOutputDevices,
+  SYSTEM_DEFAULT_DEVICE_ID,
+  type AudioOutputSnapshot,
+} from "./audioOutput";
 import { resolvePlaybackStream, type PlaybackStream } from "./streamResolver";
-import { markLinerStreamFailed } from "@/shared/media/liner/linerPlayback";
-import { recordPlaybackFailure } from "@/shared/diagnostics/playbackDiagnostics";
-import { reportWebsitePlay } from "./websitePlayReporter";
-import { withDeadline } from "@/shared/utils/withDeadline";
-import { rewriteForWeb } from "@/shared/lib/webProxy";
+import { logNowPlaying, getStreamOrigin } from "./nowPlayingLog";
+import type { PlaybackSource } from "./playbackStream";
 import {
   downloadAudioBytes,
   isBotCheckError,
@@ -21,30 +27,50 @@ import {
   isYoutubeSignedIn,
   prefersSignInPrompt,
   requestYoutubeSignIn,
+  toVideoId,
 } from "@/shared/youtube";
+
+export interface PlayerNerdStats {
+  trackId: string | null;
+  videoId: string | null;
+  source: PlaybackSource | "cache" | null;
+  clientName: string | null;
+  tvAuth: boolean;
+  youtubeSignedIn: boolean;
+  standIn: boolean;
+  fromCache: boolean;
+  cacheBytes: number | null;
+  mimeType: string | null;
+  codec: string | null;
+  bitrate: number | null;
+  itag: number | null;
+  contentLength: number | null;
+  requestedAtMs: number | null;
+  ttfbMs: number;
+  expiresAtMs: number | null;
+  recoveryAttempts: number;
+  currentTimeSec: number;
+  durationSec: number;
+  readyState: number;
+  networkState: number;
+  bufferedStartSec: number;
+  bufferedEndSec: number;
+  bufferAheadSec: number;
+  volume: number;
+  playbackRate: number;
+  pitchSemitones: number;
+  isPitchLinked: boolean;
+  isEqEnabled: boolean;
+  isReverbEnabled: boolean;
+  audioOutputDeviceId: string;
+  audioContextState: AudioContextState | "bypass";
+  audioContextSampleRate: number | null;
+  isBlobUrl: boolean;
+}
 
 // error recovery tuning (see the audio "error" handler)
 const RECOVERY_HOLD_MS = 3000;
 const WAITING_GRACE_MS = 300; // a buffering hiccup shorter than this never shows // must play this far past a recovery before it may retry again
-
-// A stuck load must never sit in "loading" forever with no feedback (the
-// "spinner spins but no error ever appears" failure mode). Both stream
-// resolution and the audio.play() call get a deadline; when one fires we
-// abort the load and surface a real error (toast + auto-skip + diagnostics)
-// instead of hanging silently.
-const RESOLVE_DEADLINE_MS = 45_000;
-const PLAY_START_DEADLINE_MS = 20_000;
-
-export class PlaybackTimeoutError extends Error {
-  constructor(phase: "resolve" | "start", trackTitle: string, ms: number) {
-    super(
-      phase === "resolve"
-        ? `Timed out resolving audio for "${trackTitle}" after ${Math.round(ms / 1000)}s.`
-        : `Audio never started for "${trackTitle}" within ${Math.round(ms / 1000)}s.`,
-    );
-    this.name = "PlaybackTimeoutError";
-  }
-}
 
 export class PlayerRuntime {
   private audio: HTMLAudioElement;
@@ -63,16 +89,14 @@ export class PlayerRuntime {
   // source stays attached (paused) until the next one is ready, so this can lag
   // currentTrackId for a moment.
   private attachedTrackId: string | null = null;
+  // the attached source is a presigned r2 url (not a blob, not youtube)
+  private attachedFromLiner = false;
   private preloadingTrackId: string | null = null;
   private preloadingPromise: Promise<void> | null = null;
   private preloadAbortController: AbortController | null = null;
   private backgroundCacheAbortController: AbortController | null = null;
   private currentSessionExpiresAt: number | null = null;
   private recoveryAttempts = 0;
-  /** one-shot: the next resolve must bypass the Liner r2 probe (audio-error recovery) */
-  private forceFallbackResolve = false;
-  /** the currently attached source came from the liner r2 cache (desktop parity) */
-  private attachedFromLiner = false;
   // after a recovery, the retry budget only refills once playback gets past this
   // position: a "playing" event alone is not proof (a bad frame further on would
   // otherwise error -> recover -> play -> error forever, reloading every time)
@@ -81,6 +105,24 @@ export class PlayerRuntime {
   // loaded / cached track fires waiting -> playing within milliseconds, and flipping
   // the status for that re-animated the play / pause button on every seek
   private waitingTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastOutputSnapshot: AudioOutputSnapshot | null = null;
+  private deviceChangeTimer: ReturnType<typeof setTimeout> | null = null;
+  private streamMeta: {
+    trackId: string;
+    videoId: string | null;
+    source: PlaybackSource | "cache";
+    clientName: string | null;
+    tvAuth: boolean;
+    standIn: boolean;
+    fromCache: boolean;
+    cacheBytes: number | null;
+    mimeType: string | null;
+    codec: string | null;
+    bitrate: number | null;
+    itag: number | null;
+    contentLength: number | null;
+    requestedAtMs: number;
+  } | null = null;
   public onEnded?: () => void;
   public onError?: (info: { trackId: string; message: string }) => void;
 
@@ -107,6 +149,7 @@ export class PlayerRuntime {
     const initialVolume = usePlayerStore.getState().volume;
     this.audio.volume = initialVolume;
     this.applyPlaybackRateAndPitch();
+    void this.applyOutputDevice(usePlayerStore.getState().audioOutputDeviceId);
     log("cyan", "boot", `volume ${initialVolume}`);
 
     usePlayerStore.subscribe((state, prevState) => {
@@ -118,6 +161,9 @@ export class PlayerRuntime {
         if (!this.audio.paused) {
           this.audio.volume = state.volume;
         }
+      }
+      if (state.audioOutputDeviceId !== prevState.audioOutputDeviceId) {
+        void this.applyOutputDevice(state.audioOutputDeviceId);
       }
       if (
         state.playbackRate !== prevState.playbackRate ||
@@ -139,17 +185,47 @@ export class PlayerRuntime {
     log("green", "boot", "player runtime initialized");
   }
 
+  private async applyOutputDevice(deviceId: string) {
+    const target = deviceId || SYSTEM_DEFAULT_DEVICE_ID;
+    pitchShifter.setPreferredSinkId(target);
+    const result = await applyAudioSink(
+      this.audio,
+      pitchShifter.getContext(),
+      target,
+    );
+    if (
+      result.fellBackToDefault &&
+      usePlayerStore.getState().audioOutputDeviceId !== SYSTEM_DEFAULT_DEVICE_ID
+    ) {
+      usePlayerStore
+        .getState()
+        .setAudioOutputDeviceId(SYSTEM_DEFAULT_DEVICE_ID);
+    }
+  }
+
   private setupDeviceChangeListener() {
     if (typeof navigator === "undefined" || !navigator.mediaDevices) return;
 
-    let initial = true;
-    const onDeviceChange = () => {
-      if (initial) {
-        initial = false;
-        return;
+    const handleChange = async () => {
+      const next = await listAudioOutputDevices();
+      const selected = usePlayerStore.getState().audioOutputDeviceId;
+      const { shouldPause, fallbackToDefault } = evaluateOutputChange(
+        this.lastOutputSnapshot,
+        next,
+        selected,
+      );
+      this.lastOutputSnapshot = next;
+
+      if (fallbackToDefault) {
+        usePlayerStore
+          .getState()
+          .setAudioOutputDeviceId(SYSTEM_DEFAULT_DEVICE_ID);
+        await this.applyOutputDevice(SYSTEM_DEFAULT_DEVICE_ID);
       }
-      if (!usePlayerStore.getState().pauseOnDeviceChange) return;
+
       if (
+        shouldPause &&
+        usePlayerStore.getState().pauseOnDeviceChange &&
         !this.audio.paused &&
         usePlayerStore.getState().status === "playing"
       ) {
@@ -157,10 +233,20 @@ export class PlayerRuntime {
       }
     };
 
+    const onDeviceChange = () => {
+      if (this.deviceChangeTimer) {
+        clearTimeout(this.deviceChangeTimer);
+      }
+      this.deviceChangeTimer = setTimeout(() => {
+        this.deviceChangeTimer = null;
+        void handleChange();
+      }, 150);
+    };
+
     try {
       navigator.mediaDevices.addEventListener("devicechange", onDeviceChange);
-      void navigator.mediaDevices.enumerateDevices().then(() => {
-        initial = false;
+      void listAudioOutputDevices().then((snapshot) => {
+        this.lastOutputSnapshot = snapshot;
       });
     } catch {
       // ignore unsupported environments
@@ -467,10 +553,6 @@ export class PlayerRuntime {
       ) {
         this.recoveryAttempts++;
         this.recoveryHoldUntilMs = posMs + RECOVERY_HOLD_MS;
-        // the first resolution already produced a broken stream — the retry
-        // must change paths (skip the Liner r2 probe) or it replays the same
-        // failure; resolvePlaybackStream's SoundCloud rescue still applies
-        this.forceFallbackResolve = true;
         log(
           "yellow",
           "playback",
@@ -604,10 +686,7 @@ export class PlayerRuntime {
     if (!completed || !needsFullSource) return;
     void completed
       .then((blob) => {
-        if (
-          this.currentTrackId !== trackId ||
-          this.audio.src !== rewriteForWeb(stream.url)
-        )
+        if (this.currentTrackId !== trackId || this.audio.src !== stream.url)
           return;
         if (needsFullSource()) this.swapToFullSource(blob);
       })
@@ -623,6 +702,7 @@ export class PlayerRuntime {
     if (this.activeBlobUrl) URL.revokeObjectURL(this.activeBlobUrl);
     this.activeBlobUrl = url;
     this.audio.src = url;
+    this.attachedFromLiner = false;
     this.applyPlaybackRateAndPitch();
     const settle = () => {
       this.isResetting = false;
@@ -676,9 +756,7 @@ export class PlayerRuntime {
 
   private attachSource(url: string, isBlob: boolean, trackId: string) {
     const previousBlob = this.activeBlobUrl;
-    // web port: route remote media through the same-origin media proxy so the
-    // crossOrigin="anonymous" audio element stays readable for the visualizer
-    this.audio.src = rewriteForWeb(url);
+    this.audio.src = url;
     this.activeBlobUrl = isBlob ? url : null;
     this.attachedTrackId = trackId;
     this.attachedFromLiner = false;
@@ -701,8 +779,8 @@ export class PlayerRuntime {
   }
 
   public async preloadTrack(track: Track): Promise<void> {
+    if (isLocalTrackId(track.id) || isSavedTrack(track.id)) return;
     if (this.currentTrackId === track.id) return;
-    if (isSavedTrack(track.id)) return;
     if (this.preloadingTrackId === track.id) return;
 
     const cached = await linerDb.getAudio(track.id);
@@ -796,7 +874,6 @@ export class PlayerRuntime {
     if (this.currentTrackId !== track.id) {
       this.recoveryAttempts = 0;
       this.recoveryHoldUntilMs = null;
-      this.forceFallbackResolve = false;
     }
 
     if (this.preloadingTrackId === track.id && this.preloadingPromise) {
@@ -850,6 +927,24 @@ export class PlayerRuntime {
       }
 
       if (cachedAudio && isValidCachedBlob) {
+        const origin = getStreamOrigin(track.id);
+        this.ttfbMs = Math.round(performance.now() - this.loadStartTime);
+        this.streamMeta = {
+          trackId: track.id,
+          videoId: origin?.resolvedVideoId ?? toVideoId(track.id),
+          source: origin?.source ?? "cache",
+          clientName: origin?.clientName ?? null,
+          tvAuth: origin?.tvAuth ?? false,
+          standIn: origin?.standIn ?? false,
+          fromCache: true,
+          cacheBytes: cachedAudio.byteSize ?? cachedAudio.blob.size,
+          mimeType: origin?.mimeType ?? (cachedAudio.blob.type || null),
+          codec: origin?.codec ?? null,
+          bitrate: origin?.bitrate ?? null,
+          itag: origin?.itag ?? null,
+          contentLength: cachedAudio.byteSize ?? cachedAudio.blob.size,
+          requestedAtMs: origin?.requestedAtMs ?? Date.now(),
+        };
         this.currentSessionExpiresAt = null;
         void linerDb.putTrack(track);
         const blobUrl = URL.createObjectURL(cachedAudio.blob);
@@ -887,16 +982,7 @@ export class PlayerRuntime {
 
         const playPromise = this.audio.play();
         this.activePlayPromise = playPromise;
-        await withDeadline(
-          playPromise,
-          PLAY_START_DEADLINE_MS,
-          () =>
-            new PlaybackTimeoutError(
-              "start",
-              track.title,
-              PLAY_START_DEADLINE_MS,
-            ),
-        );
+        await playPromise;
 
         const audioStartLatencyMs = Math.round(
           performance.now() - this.loadStartTime,
@@ -906,24 +992,14 @@ export class PlayerRuntime {
           usePlayerStore.getState().setStatus("playing");
           this.fadeVolume(usePlayerStore.getState().volume, 180);
         }
-        log(
-          "green",
-          "playback",
-          `started (cached): ${track.title} in ${audioStartLatencyMs}ms`,
-        );
+        logNowPlaying(track, true, audioStartLatencyMs);
         return;
       }
 
-      const stream = await withDeadline(
-        resolvePlaybackStream(track, controller.signal, {
-          progressive: true,
-          skipLinerCache: this.forceFallbackResolve,
-        }),
-        RESOLVE_DEADLINE_MS,
-        () =>
-          new PlaybackTimeoutError("resolve", track.title, RESOLVE_DEADLINE_MS),
-      );
-      this.forceFallbackResolve = false;
+      const streamRequestedAtMs = Date.now();
+      const stream = await resolvePlaybackStream(track, controller.signal, {
+        progressive: true,
+      });
       this.ttfbMs = Math.round(performance.now() - this.loadStartTime);
 
       if (epoch !== this.loadEpoch || controller.signal.aborted) {
@@ -938,6 +1014,22 @@ export class PlayerRuntime {
 
       const streamCodec = stream.codec;
       const streamBitrate = stream.bitrate;
+      this.streamMeta = {
+        trackId: track.id,
+        videoId: stream.resolvedVideoId ?? toVideoId(track.id),
+        source: stream.source ?? "youtube",
+        clientName: stream.clientName ?? null,
+        tvAuth: Boolean(stream.tvAuth),
+        standIn: Boolean(stream.standIn),
+        fromCache: false,
+        cacheBytes: null,
+        mimeType: stream.mimeType || null,
+        codec: stream.codec || null,
+        bitrate: stream.bitrate || null,
+        itag: stream.itag ?? null,
+        contentLength: stream.contentLength ?? stream.blob?.size ?? null,
+        requestedAtMs: streamRequestedAtMs,
+      };
       this.currentSessionExpiresAt = stream.expiresAtMs;
       log("cyan", "playback", `resolved stream for ${track.title}`);
       this.releaseStream();
@@ -979,12 +1071,7 @@ export class PlayerRuntime {
 
       const playPromise = this.audio.play();
       this.activePlayPromise = playPromise;
-      await withDeadline(
-        playPromise,
-        PLAY_START_DEADLINE_MS,
-        () =>
-          new PlaybackTimeoutError("start", track.title, PLAY_START_DEADLINE_MS),
-      );
+      await playPromise;
 
       const audioStartLatencyMs = Math.round(
         performance.now() - this.loadStartTime,
@@ -994,14 +1081,8 @@ export class PlayerRuntime {
         usePlayerStore.getState().setStatus("playing");
         this.fadeVolume(usePlayerStore.getState().volume, 180);
         this.cacheAudioInBackground(track, stream, bgCacheController.signal);
-        // website-port play feed for the owner's User Finder (fire-and-forget)
-        reportWebsitePlay(track);
       }
-      log(
-        "green",
-        "playback",
-        `started: ${track.title} in ${audioStartLatencyMs}ms`,
-      );
+      logNowPlaying(track, false, audioStartLatencyMs);
 
       telemetry.trackPlaybackHealth("INIT_LATENCY", {
         trackId: track.id,
@@ -1013,14 +1094,6 @@ export class PlayerRuntime {
     } catch (error) {
       if (epoch !== this.loadEpoch || controller.signal.aborted) {
         return;
-      }
-
-      if (error instanceof PlaybackTimeoutError) {
-        // deadline fired while something was still pending — stop the
-        // underlying work and record it so the Settings diagnostics panel
-        // shows WHY this track failed instead of a silent hang
-        controller.abort();
-        recordPlaybackFailure("unresolved", error, track.title);
       }
 
       if (error instanceof DOMException && error.name === "AbortError") {
@@ -1201,7 +1274,7 @@ export class PlayerRuntime {
     if (stream.blob) return stream.blob;
     if (stream.completed) return stream.completed;
     const startedAt = performance.now();
-    let bytes: Awaited<ReturnType<typeof downloadAudioBytes>>;
+    let bytes: Uint8Array<ArrayBuffer> | null;
     try {
       bytes = await downloadAudioBytes(stream.url, {
         contentLength: stream.contentLength,
@@ -1232,12 +1305,88 @@ export class PlayerRuntime {
     return new Blob([bytes], { type: mimeType });
   }
 
+  public getNerdStats(): PlayerNerdStats {
+    const store = usePlayerStore.getState();
+    const track = store.currentTrack;
+    const meta =
+      this.streamMeta && (!track || this.streamMeta.trackId === track.id)
+        ? this.streamMeta
+        : null;
+    const currentTimeSec = Number.isFinite(this.audio.currentTime)
+      ? this.audio.currentTime
+      : 0;
+    const durationSec = Number.isFinite(this.audio.duration)
+      ? this.audio.duration
+      : (store.durationMs || 0) / 1000;
+
+    let bufferedStartSec = 0;
+    let bufferedEndSec = 0;
+    let bufferAheadSec = 0;
+    try {
+      const ranges = this.audio.buffered;
+      if (ranges && ranges.length > 0) {
+        bufferedStartSec = ranges.start(0);
+        bufferedEndSec = ranges.end(ranges.length - 1);
+        for (let i = 0; i < ranges.length; i += 1) {
+          const start = ranges.start(i);
+          const end = ranges.end(i);
+          if (currentTimeSec >= start - 0.25 && currentTimeSec <= end + 0.25) {
+            bufferAheadSec = Math.max(0, end - currentTimeSec);
+            break;
+          }
+        }
+      }
+    } catch {
+      // ignore invalid buffered ranges
+    }
+
+    const ctx = pitchShifter.getContext();
+
+    return {
+      trackId: track?.id ?? this.currentTrackId,
+      videoId: meta?.videoId ?? (track?.id ? toVideoId(track.id) : null),
+      source: meta?.source ?? null,
+      clientName: meta?.clientName ?? null,
+      tvAuth: meta?.tvAuth ?? false,
+      youtubeSignedIn: isYoutubeSignedIn(),
+      standIn: meta?.standIn ?? false,
+      fromCache: meta?.fromCache ?? false,
+      cacheBytes: meta?.cacheBytes ?? null,
+      mimeType: meta?.mimeType ?? null,
+      codec: meta?.codec ?? null,
+      bitrate: meta?.bitrate ?? null,
+      itag: meta?.itag ?? null,
+      contentLength: meta?.contentLength ?? null,
+      requestedAtMs: meta?.requestedAtMs ?? null,
+      ttfbMs: this.ttfbMs,
+      expiresAtMs: this.currentSessionExpiresAt,
+      recoveryAttempts: this.recoveryAttempts,
+      currentTimeSec,
+      durationSec,
+      readyState: this.audio.readyState,
+      networkState: this.audio.networkState,
+      bufferedStartSec,
+      bufferedEndSec,
+      bufferAheadSec,
+      volume: store.volume,
+      playbackRate: store.playbackRate,
+      pitchSemitones: store.pitchSemitones,
+      isPitchLinked: store.isPitchLinked,
+      isEqEnabled: store.isEqEnabled,
+      isReverbEnabled: store.isReverbEnabled,
+      audioOutputDeviceId: store.audioOutputDeviceId,
+      audioContextState: ctx ? ctx.state : "bypass",
+      audioContextSampleRate: ctx ? ctx.sampleRate : null,
+      isBlobUrl: Boolean(this.activeBlobUrl),
+    };
+  }
+
   private cacheAudioInBackground(
     track: Track,
     stream: PlaybackStream,
     signal: AbortSignal,
   ) {
-    if (isSavedTrack(track.id)) return;
+    if (isLocalTrackId(track.id) || isSavedTrack(track.id)) return;
     if (track.durationMs && track.durationMs > 20 * 60 * 1000) return;
     const generation = audioCache.currentGeneration();
     void (async () => {

@@ -17,10 +17,6 @@ vi.mock("@/shared/youtube", async (importOriginal) => {
 import { api, ApiError } from "@/shared/api";
 import { runClientImport } from "./clientImportManager";
 import { finalizeImportedPlaylist } from "./finalizeImport";
-import {
-  createLocalImportJob,
-  finalizeLocalImport,
-} from "./localImportJobs";
 
 function searchTrack(
   id: string,
@@ -64,7 +60,7 @@ afterEach(() => {
 });
 
 describe("runClientImport", () => {
-  it("auto-approves confident matches and leaves the rest out of the playlist", async () => {
+  it("auto-approves confident matches and lists the rest as not found", async () => {
     mocks.parseImportSource.mockResolvedValue(spotifyPlaylist);
     mocks.searchRaw.mockImplementation(async (query: string) =>
       query.toLowerCase().includes("blinding")
@@ -82,7 +78,13 @@ describe("runClientImport", () => {
       "4NRXx6U8ABQ",
     ]);
     expect(outcome.result).toEqual({ total: 2, imported: 1, skipped: 1 });
-    expect(outcome.reviewItems).toEqual([]);
+    expect(outcome.reviewItems).toHaveLength(1);
+    expect(outcome.reviewItems[0]).toMatchObject({
+      reason: "no_catalog_candidates",
+      position: 1,
+      sourceTrack: { sourceId: "sp2" },
+    });
+    expect(outcome.reviewItems[0].proposedTrack).toBeUndefined();
     expect(progress[progress.length - 1]).toBe(2);
   });
 
@@ -146,73 +148,55 @@ describe("finalizeImportedPlaylist", () => {
     artists: [{ id: "UC1", name: "Rick Astley" }],
     durationMs: 213_000,
   };
-  const playlist = { id: "pl_1", title: "Mine", isPublic: false } as Awaited<
+  const playlist = { id: "pl_1", title: "Mine" } as Awaited<
     ReturnType<typeof api.createPlaylist>
   >;
 
   it("saves all matched tracks in one bulk request, deduplicated", async () => {
     vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    const bulk = vi
-      .spyOn(api, "addPlaylistTrackSnapshots")
-      .mockResolvedValue({ items: [], added: 1, rejected: 0 });
+    const bulk = vi.spyOn(api, "addPlaylistTracks").mockResolvedValue({
+      added: 1,
+      duplicates: 0,
+      rejected: 0,
+      overLimit: 0,
+      playlist: { ...playlist, trackCount: 1 },
+    });
 
     await expect(
       finalizeImportedPlaylist("Mine", undefined, [track, track]),
-    ).resolves.toEqual({ playlistId: "pl_1", saved: 1 });
-    expect(bulk).toHaveBeenCalledWith("pl_1", [track]);
+    ).resolves.toEqual({ playlistId: "pl_1", saved: 1, overLimit: 0 });
+    expect(bulk).toHaveBeenCalledWith("pl_1", [track.id]);
   });
 
-  it("falls back to per-track adds with snapshots when the bulk endpoint is missing", async () => {
+  it("reports the tracks the playlist limit left out", async () => {
     vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    vi.spyOn(api, "addPlaylistTrackSnapshots").mockRejectedValue(
+    vi.spyOn(api, "addPlaylistTracks").mockResolvedValue({
+      added: 1,
+      duplicates: 0,
+      rejected: 0,
+      overLimit: 2,
+      playlist: { ...playlist, trackCount: 1 },
+    });
+    const others = [
+      { ...track, id: "aaaaaaaaaaa" },
+      { ...track, id: "bbbbbbbbbbb" },
+    ];
+
+    await expect(
+      finalizeImportedPlaylist("Mine", undefined, [track, ...others]),
+    ).resolves.toEqual({ playlistId: "pl_1", saved: 1, overLimit: 2 });
+  });
+
+  it("surfaces a failed bulk request instead of adding tracks one by one", async () => {
+    vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
+    vi.spyOn(api, "addPlaylistTracks").mockRejectedValue(
       new ApiError(404, "Not Found"),
     );
-    const single = vi
-      .spyOn(api, "addPlaylistTrack")
-      .mockResolvedValue(
-        {} as Awaited<ReturnType<typeof api.addPlaylistTrack>>,
-      );
+    const single = vi.spyOn(api, "addPlaylistTrack");
 
     await expect(
       finalizeImportedPlaylist("Mine", undefined, [track]),
-    ).resolves.toEqual({ playlistId: "pl_1", saved: 1 });
-    expect(single).toHaveBeenCalledWith("pl_1", track.id, track);
-  });
-
-  it("deletes the playlist and throws when every track add fails", async () => {
-    vi.spyOn(api, "createPlaylist").mockResolvedValue(playlist);
-    vi.spyOn(api, "addPlaylistTrackSnapshots").mockRejectedValue(
-      new ApiError(404, "Not Found"),
-    );
-    vi.spyOn(api, "addPlaylistTrack").mockRejectedValue(
-      new ApiError(500, "Server error"),
-    );
-    const remove = vi
-      .spyOn(api, "deletePlaylist")
-      .mockResolvedValue(undefined);
-
-    await expect(
-      finalizeImportedPlaylist("Mine", undefined, [track]),
-    ).rejects.toThrow(/none of the tracks could be saved/i);
-    expect(remove).toHaveBeenCalledWith("pl_1");
-  });
-});
-
-describe("finalizeLocalImport", () => {
-  it("refuses to create an empty playlist when nothing was matched", async () => {
-    const createSpy = vi
-      .spyOn(api, "createPlaylist")
-      .mockResolvedValue({
-        id: "pl_empty",
-        title: "Mine",
-        isPublic: false,
-      } as Awaited<ReturnType<typeof api.createPlaylist>>);
-    const { getLocalImportHandler } = await import("@/shared/api/localImports");
-    const job = createLocalImportJob("spotify", spotifyPlaylist.sourceUrl);
-    await expect(finalizeLocalImport(job.id, [])).rejects.toThrow(
-      /playlist was not created/,
-    );
-    expect(createSpy).not.toHaveBeenCalled();
-    expect(getLocalImportHandler().getJob(job.id)?.status).toBe("failed");
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(single).not.toHaveBeenCalled();
   });
 });

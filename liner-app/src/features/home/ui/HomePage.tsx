@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import PopularTracksSection from "./PopularTracksSection";
 import DailyMixesSection from "./DailyMixesSection";
+import MyWaveHero, { MyWaveBackdrop } from "./MyWaveHero";
 import HomePageSkeleton, { MixesSectionSkeleton } from "./HomePageSkeleton";
 import { usePopularTracksAllTime } from "../hooks/usePopularTracks";
 import { useListeningNow } from "../hooks/useListeningNow";
@@ -10,15 +11,7 @@ import { useDailyMixes } from "../hooks/useDailyMixes";
 import { useMostSaved, usePopularAlbums } from "../hooks/useExploreCollections";
 import { useTranslation } from "@/languages";
 import Button from "@/shared/ui/Button";
-import { usePageBackdrop } from "@/shared/lib";
 import { useHomeBackdrop } from "../hooks/useHomeBackdrop";
-import {
-  AlbumFill,
-  BookmarkFill,
-  FireFill,
-  TrophyFill,
-  TimeFill,
-} from "@mingcute/react";
 
 export default function HomePage() {
   const [attempt, setAttempt] = useState(0);
@@ -37,17 +30,7 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
   const { items: mostSaved, isLoading: savedLoading } = useMostSaved();
   const { data: dailyMixes, isLoading: mixesLoading } = useDailyMixes();
   const hasMixes = dailyMixes.length > 0;
-  const firstAlbum = popularAlbums[0];
-  const firstAlbumCover =
-    firstAlbum?.type === "album" ? firstAlbum.item.coverUrl : undefined;
   const homeBackdrop = useHomeBackdrop(dailyMixes);
-  const usesMixBackdrop = hasMixes || mixesLoading;
-  usePageBackdrop(
-    usesMixBackdrop
-      ? homeBackdrop.backdrop
-      : firstAlbumCover || listeningNow[0]?.coverUrl || undefined,
-    usesMixBackdrop ? { blur: 56, dim: 0.22 } : undefined,
-  );
 
   const hasMixesSlot = hasMixes || mixesLoading;
   const isDataLoading =
@@ -78,14 +61,17 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
   }, [isReady, skeletonExited]);
 
   return (
-    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden bg-transparent pt-(--page-inset-top) pb-(--page-inset-bottom)">
+    // the header only sits on the right now, so the feed starts at the top:
+    // the 36px "Your Mixes" row is centred on the sidebar logo (16px + 23px / 2)
+    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden bg-transparent pt-[10px] pb-(--page-inset-bottom)">
+      {isReady && !nothingLoaded && <MyWaveBackdrop />}
       <div className="relative z-1 grid grid-cols-1 items-start w-full">
         {isReady && nothingLoaded && (
           <div className="col-start-1 row-start-1 flex min-h-[60vh] w-full flex-col items-center justify-center gap-[6px] px-[24px] text-center">
-            <span className="text-[15px] font-[600] text-text-primary">
+            <span className="text-title font-[600] text-text-primary">
               {t("home.load_failed")}
             </span>
-            <span className="text-[13px] text-text-secondary">
+            <span className="text-body text-text-secondary">
               {t("playlist.load_failed_desc")}
             </span>
             <Button
@@ -100,6 +86,7 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
 
         {isReady && !nothingLoaded && (
           <div className="col-start-1 row-start-1 w-full pb-[16px]">
+            <MyWaveHero />
             {mixesLoading ? (
               <MixesSectionSkeleton />
             ) : (
@@ -117,21 +104,19 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {popularAlbums.length > 0 && (
               <PopularTracksSection
                 title={t("home.popularAlbums")}
-                icon={<AlbumFill className="w-6 h-6 text-emerald-400" />}
                 items={popularAlbums}
-                headingMarginTop={hasMixesSlot ? "mt-[22px]" : "mt-0"}
+                headingMarginTop={hasMixesSlot ? "mt-[22px]" : "mt-[14px]"}
               />
             )}
 
             {listeningNow.length > 0 && (
               <ListeningNowSection
                 title={t("home.whatEveryonesOn")}
-                icon={<FireFill className="w-6 h-6 text-amber-500" />}
                 tracks={listeningNow}
                 headingMarginTop={
                   hasMixesSlot || popularAlbums.length > 0
                     ? "mt-[22px]"
-                    : "mt-0"
+                    : "mt-[14px]"
                 }
               />
             )}
@@ -139,7 +124,6 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {recentlyPlayed && recentlyPlayed.length > 0 && (
               <PopularTracksSection
                 title={t("home.jumpBackIn")}
-                icon={<TimeFill className="w-6 h-6 text-sky-400" />}
                 items={recentlyPlayed}
                 headingMarginTop="mt-[22px]"
               />
@@ -148,7 +132,6 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {popularTracksAllTime && popularTracksAllTime.length > 0 && (
               <PopularTracksSection
                 title={t("home.mostListened")}
-                icon={<TrophyFill className="w-6 h-6 text-yellow-500" />}
                 items={popularTracksAllTime}
                 headingMarginTop="mt-[22px]"
               />
@@ -157,7 +140,6 @@ function HomeFeed({ onRetry }: { onRetry: () => void }) {
             {mostSaved.length > 0 && (
               <PopularTracksSection
                 title={t("home.mostSaved")}
-                icon={<BookmarkFill className="w-6 h-6 text-rose-400" />}
                 items={mostSaved}
                 headingMarginTop="mt-[22px]"
               />

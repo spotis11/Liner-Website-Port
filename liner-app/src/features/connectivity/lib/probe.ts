@@ -2,52 +2,78 @@ import { DIAG_ENDPOINTS } from "./diagnostics";
 import type { ConnectionProbe } from "./classify";
 
 const API_PROBE_TIMEOUT_MS = 6000;
-const PORT_PROBE_TIMEOUT_MS = 6000;
 
-async function probeApi(): Promise<ConnectionProbe["api"]> {
+const DEFAULT_STATUS_URLS = [
+  "https://raw.githubusercontent.com/tryliner/status/main/status.json",
+  "https://cdn.jsdelivr.net/gh/tryliner/status@main/status.json",
+];
+
+function configuredStatusUrls(): string[] {
+  const custom = (
+    import.meta.env.VITE_STATUS_URL as string | undefined
+  )?.trim();
+  return custom ? [custom, ...DEFAULT_STATUS_URLS] : DEFAULT_STATUS_URLS;
+}
+
+async function probeApiRenderer(): Promise<ConnectionProbe["api"]> {
   try {
     const res = await fetch(`${DIAG_ENDPOINTS.api}/health`, {
       cache: "no-store",
       signal: AbortSignal.timeout(API_PROBE_TIMEOUT_MS),
     });
-    return { ok: res.ok, status: res.status };
-  } catch {
-    return { ok: false };
+    return {
+      ok: res.ok,
+      status: res.status,
+      failure: res.ok ? null : "failed",
+    };
+  } catch (err) {
+    const isTimeout =
+      (err as { name?: string } | null)?.name === "TimeoutError";
+    return { ok: false, failure: isTimeout ? "timeout" : "failed" };
   }
 }
 
-// web port only: the shell's own same-origin backend. When it answers but the
-// upstream Liner API does not, the user's internet is fine and the upstream
-// is what's blocked — the classifier must never call that "offline".
-async function probePortBackend(): Promise<ConnectionProbe["port"]> {
-  try {
-    const res = await fetch("/api/health", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(PORT_PROBE_TIMEOUT_MS),
-    });
-    return { ok: res.ok, status: res.status };
-  } catch {
-    return { ok: false };
-  }
+export interface ProbeConnectionOptions {
+  includeStatus?: boolean;
 }
 
-export async function probeConnection(): Promise<ConnectionProbe> {
+export async function probeConnection(
+  options: ProbeConnectionOptions = {},
+): Promise<ConnectionProbe> {
   const deviceOnline =
     typeof navigator === "undefined" ? true : navigator.onLine;
   const bridge =
     typeof window !== "undefined" ? window.linerElectron?.probeNetwork : null;
-  const [api, port, net] = await Promise.all([
-    probeApi(),
-    bridge ? Promise.resolve(null) : probePortBackend(),
-    bridge ? bridge().catch(() => null) : Promise.resolve(null),
-  ]);
+
+  if (bridge) {
+    const net = await bridge({
+      apiUrl: DIAG_ENDPOINTS.api,
+      includeStatus: options.includeStatus,
+      statusUrls: configuredStatusUrls(),
+    }).catch(() => null);
+
+    const api = net?.api ?? (await probeApiRenderer());
+    return {
+      deviceOnline,
+      api,
+      internet: net ? net.internet : null,
+      cloudflare: net ? net.cloudflare : null,
+      youtube: net ? net.youtube : null,
+      youtubeFailure: net?.youtubeFailure ?? null,
+      country: net?.country ?? null,
+      remoteStatus: net?.remoteStatus ?? null,
+    };
+  }
+
+  const api = await probeApiRenderer();
   return {
     deviceOnline,
     api,
-    ...(port ? { port } : {}),
-    internet: net ? net.internet : null,
-    youtube: net ? net.youtube : null,
-    youtubeFailure: net?.youtubeFailure ?? null,
-    country: net?.country ?? null,
+    internet: null,
+    cloudflare: null,
+    youtube: null,
+    youtubeFailure: null,
+    country: null,
+    remoteStatus: null,
   };
 }

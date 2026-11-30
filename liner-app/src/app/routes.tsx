@@ -10,13 +10,11 @@ import {
 } from "@/features/library";
 import ArtistPage from "@/features/artist/ui/ArtistPage";
 import CollectionPage from "@/features/collection/ui/CollectionPage";
-import DesignPreviewPage from "@/features/collection/ui/DesignPreviewPage";
 import LoginPage from "@/features/auth/ui/LoginPage";
 import DiscordCallbackPage from "@/features/auth/ui/DiscordCallbackPage";
 import PlayerPage from "@/features/player/ui/FullscreenPlayer";
 import { FullscreenRouteContext } from "@/features/navigation/fullscreenRouteContext";
 import KeepAlivePage from "./KeepAlivePage";
-import { useOfflineModeStore } from "@/features/connectivity";
 
 const KEPT_PAGES: ReadonlyArray<{ path: string; element: ReactElement }> = [
   {
@@ -38,21 +36,9 @@ const KEPT_PAGES: ReadonlyArray<{ path: string; element: ReactElement }> = [
 ];
 
 const PLAYER_PATH = "/player";
-// dev-only design preview route, compiled out of production builds
-const DESIGN_PREVIEW_PATH =
-  import.meta.env.DEV ? "/_design" : "/dev-preview-disabled";
-const OFFLINE_PATHS = new Set([
-  "/library",
-  "/library/local",
-  "/library/cached",
-  "/library/saved",
-  PLAYER_PATH,
-  DESIGN_PREVIEW_PATH,
-]);
 
 export function AppRoutes() {
   const location = useLocation();
-  const offline = useOfflineModeStore((state) => state.offline);
   const inFullscreenOverlay = useContext(FullscreenRouteContext);
   const shellLocationRef = useRef(location);
   if (location.pathname !== PLAYER_PATH) shellLocationRef.current = location;
@@ -64,20 +50,15 @@ export function AppRoutes() {
   const shellLocation = shellLocationRef.current;
   const { pathname, search } = shellLocation;
   const isKept = KEPT_PAGES.some((page) => page.path === pathname);
-  const blocked = offline && !OFFLINE_PATHS.has(pathname);
 
   return (
     <>
       {KEPT_PAGES.map(({ path, element }) => (
-        <Activity
-          key={path}
-          mode={pathname === path && !blocked ? "visible" : "hidden"}
-        >
+        <Activity key={path} mode={pathname === path ? "visible" : "hidden"}>
           {element}
         </Activity>
       ))}
-      {blocked && <Navigate to="/library" replace />}
-      {!isKept && !blocked && (
+      {!isKept && (
         <div key={`${pathname}?${search}`} className="page-transition">
           <Routes location={shellLocation}>
             <Route path="/library/playlist" element={<PlaylistPage />} />
@@ -86,9 +67,6 @@ export function AppRoutes() {
             <Route path="/library/saved" element={<SavedLikesPage />} />
             <Route path="/artist" element={<ArtistPage />} />
             <Route path="/collection" element={<CollectionPage />} />
-            {import.meta.env.DEV && (
-              <Route path={DESIGN_PREVIEW_PATH} element={<DesignPreviewPage />} />
-            )}
             <Route path="/settings" element={<Navigate to="/" replace />} />
             <Route path={PLAYER_PATH} element={null} />
             <Route path="*" element={<Navigate to="/" replace />} />

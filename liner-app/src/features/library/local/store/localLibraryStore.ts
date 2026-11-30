@@ -1,52 +1,23 @@
 import { create } from "zustand";
 import {
-  importAudioFile,
-  isAudioFile,
   isLocalTrackId,
-  localFileId,
   localRecordToTrack,
+  toLocalTrackId,
   type LocalImportResult,
   type LocalTrackRecord,
 } from "@/shared/media/local";
-import { linerDb } from "@/shared/storage";
-import { playerEngine } from "@/features/player";
-import type { Track } from "@/shared/types";
+import { playerEngine } from "@/features/player/engine/playerEngine";
 
-type LoadState = "idle" | "loading" | "ready";
-
-const LOCAL_FILE_ACCEPT =
-  ".mp3,.flac,.m4a,.aac,.ogg,.opus,.wav,.webm,audio/*";
-
-// object URLs for cover artwork blobs; revoked when the file is removed
-const coverUrls = new Map<string, string>();
-
-function coverUrlFor(record: LocalTrackRecord): string {
-  if (!record.cover) return "";
-  let url = coverUrls.get(record.id);
-  if (!url) {
-    url = URL.createObjectURL(record.cover);
-    coverUrls.set(record.id, url);
-  }
-  return url;
-}
-
-function revokeCoverUrls(fileIds: Iterable<string>): void {
-  for (const id of fileIds) {
-    const url = coverUrls.get(id);
-    if (url) {
-      URL.revokeObjectURL(url);
-      coverUrls.delete(id);
-    }
-  }
-}
-
-async function releasePlayingTrack(fileIds: string[] | "all"): Promise<void> {
+async function releasePlayingTrack(fileIds: string[] | "all") {
   const current = playerEngine.getSnapshot().currentTrack?.id;
   if (!current || !isLocalTrackId(current)) return;
   const removed =
-    fileIds === "all" || fileIds.includes(localFileId(current));
+    fileIds === "all" || fileIds.map(toLocalTrackId).includes(current);
   if (removed) await playerEngine.stopAndClear().catch(() => {});
 }
+import type { Track } from "@/shared/types";
+
+type LoadState = "idle" | "loading" | "ready" | "unavailable";
 
 interface LocalLibraryState {
   records: LocalTrackRecord[];
@@ -54,7 +25,7 @@ interface LocalLibraryState {
   loadState: LoadState;
   importing: boolean;
   load: () => Promise<void>;
-  importFiles: (files: File[]) => Promise<LocalImportResult | null>;
+  importPaths: (paths: string[]) => Promise<LocalImportResult | null>;
   pickFiles: () => Promise<LocalImportResult | null>;
   remove: (fileIds: string[]) => Promise<void>;
   removeAll: () => Promise<number>;
@@ -65,40 +36,8 @@ const newestFirst = (records: LocalTrackRecord[]) =>
 
 const withTracks = (records: LocalTrackRecord[]) => {
   const sorted = newestFirst(records);
-  return {
-    records: sorted,
-    tracks: sorted.map((record) =>
-      localRecordToTrack(record, coverUrlFor(record)),
-    ),
-  };
+  return { records: sorted, tracks: sorted.map(localRecordToTrack) };
 };
-
-function pickAudioFiles(): Promise<File[] | null> {
-  return new Promise((resolve) => {
-    if (typeof document === "undefined") {
-      resolve(null);
-      return;
-    }
-    const input = document.createElement("input");
-    input.type = "file";
-    input.multiple = true;
-    input.accept = LOCAL_FILE_ACCEPT;
-    input.style.display = "none";
-    document.body.appendChild(input);
-    let settled = false;
-    const finish = (files: File[] | null) => {
-      if (settled) return;
-      settled = true;
-      input.remove();
-      resolve(files);
-    };
-    input.addEventListener("change", () => {
-      finish(input.files ? Array.from(input.files) : null);
-    });
-    input.addEventListener("cancel", () => finish(null));
-    input.click();
-  });
-}
 
 export const useLocalLibraryStore = create<LocalLibraryState>((set, get) => {
   const runImport = async (
@@ -116,36 +55,6 @@ export const useLocalLibraryStore = create<LocalLibraryState>((set, get) => {
     }
   };
 
-  const importFiles = async (
-    files: File[],
-  ): Promise<LocalImportResult | null> => {
-    const audio = files.filter(isAudioFile);
-    if (audio.length === 0) return null;
-    return runImport(async () => {
-      const known = new Set(get().records.map((record) => record.id));
-      const added: LocalTrackRecord[] = [];
-      const failed: string[] = [];
-      let duplicates = 0;
-      // sequential: hashing + tag parsing of several big files at once
-      // would spike memory for no real speedup
-      for (const file of audio) {
-        try {
-          const record = await importAudioFile(file, known);
-          if (!record) {
-            duplicates += 1;
-            continue;
-          }
-          known.add(record.id);
-          await linerDb.putLocalTrack(record, file);
-          added.push(record);
-        } catch {
-          failed.push(file.name);
-        }
-      }
-      return { added, duplicates, failed };
-    });
-  };
-
   return {
     records: [],
     tracks: [],
@@ -153,60 +62,50 @@ export const useLocalLibraryStore = create<LocalLibraryState>((set, get) => {
     importing: false,
 
     load: async () => {
+      const bridge = window.linerElectron;
+      if (!bridge) {
+        set({ loadState: "unavailable" });
+        return;
+      }
       if (get().loadState === "loading") return;
       set({ loadState: "loading" });
       try {
-        const records = await linerDb.listLocalTracks();
-        // rows can exist without audio when an import was interrupted
-        const complete: LocalTrackRecord[] = [];
-        const orphans: string[] = [];
-        for (const record of records) {
-          (await linerDb.getLocalAudio(record.id))
-            ? complete.push(record)
-            : orphans.push(record.id);
-        }
-        if (orphans.length > 0) {
-          await Promise.all(
-            orphans.map((id) => linerDb.deleteLocalTrack(id).catch(() => {})),
-          );
-        }
-        set({ ...withTracks(complete), loadState: "ready" });
+        const records = await bridge.localTracksList();
+        set({ ...withTracks(records), loadState: "ready" });
       } catch {
         set({ loadState: "ready" });
       }
     },
 
-    importFiles,
+    importPaths: (paths) => {
+      const bridge = window.linerElectron;
+      if (!bridge || paths.length === 0) return Promise.resolve(null);
+      return runImport(() => bridge.localTracksImport(paths));
+    },
 
-    pickFiles: () =>
-      runImport(async () => {
-        const files = await pickAudioFiles();
-        if (!files || files.length === 0) return null;
-        return importFiles(files);
-      }),
+    pickFiles: () => {
+      const bridge = window.linerElectron;
+      if (!bridge) return Promise.resolve(null);
+      return runImport(() => bridge.localTracksPick());
+    },
 
     remove: async (fileIds) => {
-      if (fileIds.length === 0) return;
+      const bridge = window.linerElectron;
+      if (!bridge || fileIds.length === 0) return;
       const removing = new Set(fileIds);
       set(
-        withTracks(
-          get().records.filter((record) => !removing.has(record.id)),
-        ),
+        withTracks(get().records.filter((record) => !removing.has(record.id))),
       );
-      revokeCoverUrls(fileIds);
       await releasePlayingTrack(fileIds);
-      await Promise.all(
-        fileIds.map((id) => linerDb.deleteLocalTrack(id).catch(() => {})),
-      );
+      await bridge.localTracksRemove(fileIds);
     },
 
     removeAll: async () => {
-      const records = get().records;
+      const bridge = window.linerElectron;
+      if (!bridge) return 0;
       set(withTracks([]));
-      revokeCoverUrls(records.map((record) => record.id));
       await releasePlayingTrack("all");
-      await linerDb.deleteAllLocalTracks();
-      return records.length;
+      return bridge.localTracksRemoveAll();
     },
   };
 });

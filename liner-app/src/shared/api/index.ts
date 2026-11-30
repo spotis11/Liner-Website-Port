@@ -5,15 +5,21 @@ export {
   ApiError,
   resolveApiErrorMessage,
 } from "./api";
-export {
-  DEFAULT_PRIMARY_API,
-  getApiBaseUrl,
-  isElectronContext,
-} from "./baseUrl";
+export type {
+  PublicPlaylistSearchItem,
+  PublicProfileSearchItem,
+  HiddenItem,
+  HiddenKind,
+  WaveBatch,
+  WaveDiscovery,
+  WaveOptions,
+  WaveStyle,
+} from "./api";
+export { DEFAULT_PRIMARY_API, getApiBaseUrl } from "./baseUrl";
+export { initEdgeKey } from "./edgeKey";
 export {
   HumanCheckCancelledError,
-  humanCheckFrameBlocked,
-  humanCheckOrigins,
+  humanCheckOrigin,
   humanCheckPageUrl,
   setHumanCheckPrompt,
   type HumanCheckAction,
@@ -39,6 +45,7 @@ export type {
   ApiCatalogPlaylistDetails,
   ApiUserPlaylist,
   ApiUserPlaylistItem,
+  ApiUserPlaylistDetails,
   ApiLikedTracksPage,
   LyricsSyncLevel,
   LyricsCandidate,
@@ -60,15 +67,43 @@ export type {
   PublicUser,
   UserProfile,
   UserPrivacySettings,
-  UpdateProfileInput,
-  LeaderboardEntry,
-  LeaderboardResponse,
+  MyProfileResponse,
+  ProfileDiscord,
+  ProfileIdentityFields,
+  ProfileIdentityInput,
+  ProfileMediaContentType,
+  ProfileMediaKind,
+  ApiProfileModule,
+  ApiProfileTrack,
+  ApiProfileCover,
+  ProfileLayout,
+  ProfileModuleInfo,
+  ProfileModuleType,
+  ProfileLayoutModule,
+  ProfileLayoutEntry,
+  ProfileLayoutBody,
+  ProfileModuleVisibility,
+  ProfileViewResponse,
 } from "@/shared/contracts";
+
+export type {
+  MyProfileAnswer,
+  ProfileIdentityBody,
+  ProfileLayoutBody as ProfileLayoutRequestBody,
+  ProfileModuleCatalogueAnswer,
+  ProfileViewAnswer,
+} from "./api";
+
+export type {
+  AccountConnection,
+  AccountSession,
+  AccountSessionsAnswer,
+  ConnectionProvider,
+} from "./api";
 
 export {
   getAuthSession,
   setAuthSession,
-  getAccessToken,
   getSessionExpiryMs,
   refreshAuthSession,
   clearAuthSession,
@@ -76,21 +111,7 @@ export {
   type AuthTokens,
 } from "./auth-session";
 
-export {
-  hasLinerSession,
-  linerLoginUpstream,
-  getValidLinerAccessToken,
-  forgetLinerSession,
-} from "./linerSession";
-
-export {
-  getRecoveryBundle,
-  clearRecoveryBundle,
-  recoverAccount,
-  type RecoveryBundle,
-} from "./recovery";
-
-export { toClientTrack } from "./track";
+export { toClientTrack, toContractTrack } from "./track";
 
 export {
   registerLocalImportHandler,

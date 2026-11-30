@@ -5,14 +5,6 @@ import { getAuthSession } from "@/shared/api";
 import AppFrame from "@/features/navigation/ui/AppFrame";
 import { useWindowState } from "@/features/navigation/hooks/useWindowState";
 
-// design-preview harness: with `?_design=1` in a dev build the shell renders
-// without a session so screens can be screenshotted; prod builds compile this
-// whole branch out (import.meta.env.DEV === false)
-const DESIGN_PREVIEW =
-  import.meta.env.DEV &&
-  typeof window !== "undefined" &&
-  window.location.hash.includes("_design=1");
-
 export function AuthLock({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -23,18 +15,6 @@ export function AuthLock({ children }: { children: React.ReactNode }) {
   const { isEdgeToEdge } = useWindowState();
 
   useEffect(() => {
-    if (DESIGN_PREVIEW) {
-      useAuthStore.setState({
-        status: "authenticated",
-        user: {
-          id: "preview-user",
-          username: "olya",
-          displayName: "Olya Hnatiuk",
-          avatarUrl: null,
-        },
-      });
-      return;
-    }
     void initialize();
   }, [initialize]);
 
@@ -46,46 +26,19 @@ export function AuthLock({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("auth:changed", syncExpiredSession);
   }, [initialize]);
 
-  // Revalidate the session when the user returns to a long-inactive tab.
-  // A stale-looking session (token still in localStorage but the DB row was
-  // wiped by a deploy/mirror cycle) is only discovered on the next API call;
-  // this surfaces it proactively so the user sees the login redirect
-  // immediately rather than a broken library load.
   useEffect(() => {
-    let hiddenAt: number | null = null;
-    const VISIBILITY_THRESHOLD_MS = 30_000;
-    const onVisibility = () => {
-      if (document.hidden) {
-        hiddenAt = Date.now();
-      } else if (hiddenAt !== null) {
-        const hiddenFor = Date.now() - hiddenAt;
-        hiddenAt = null;
-        if (hiddenFor >= VISIBILITY_THRESHOLD_MS && getAuthSession()) {
-          void initialize();
-        }
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [initialize]);
-
-  const effectiveStatus = DESIGN_PREVIEW ? "authenticated" : status;
-  const anonymousAllowed =
-    pathname === "/login" || pathname === "/auth/discord";
-
-  useEffect(() => {
-    if (effectiveStatus === "anonymous" && !anonymousAllowed) {
+    if (status === "anonymous" && pathname !== "/login") {
       navigate("/login", { replace: true });
     }
-    if (effectiveStatus === "authenticated" && pathname === "/login") {
+    if (status === "authenticated" && pathname === "/login") {
       navigate("/", { replace: true });
     }
-  }, [pathname, navigate, effectiveStatus, anonymousAllowed]);
+  }, [pathname, navigate, status]);
 
   if (
-    effectiveStatus === "initializing" ||
-    (effectiveStatus === "anonymous" && !anonymousAllowed) ||
-    (effectiveStatus === "authenticated" && pathname === "/login")
+    status === "initializing" ||
+    (status === "anonymous" && pathname !== "/login") ||
+    (status === "authenticated" && pathname === "/login")
   ) {
     return (
       <div
@@ -94,11 +47,7 @@ export function AuthLock({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return pathname === "/login" || pathname === "/auth/discord" ? (
-    children
-  ) : (
-    <AppFrame>{children}</AppFrame>
-  );
+  return pathname === "/login" ? children : <AppFrame>{children}</AppFrame>;
 }
 
 export default AuthLock;

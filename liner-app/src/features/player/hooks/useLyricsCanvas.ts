@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Lyric } from "@braccato/parsers";
 import { LyricsCanvasRenderer } from "@/features/lyrics";
-import {
-  getLyricStyle,
-  resolveLyricsTypography,
-} from "@/features/lyrics/styles/lyricStyles";
-import {
-  useLyricsStyleStore,
-  type LyricsStyleState,
-} from "@/features/lyrics/store/lyricsStyleStore";
 import { usePlayerStore } from "../store/playerStore";
 import { playerEngine } from "../engine/playerEngine";
 import { shouldReleaseTopPin, startsPinnedToTop } from "../ui/lyricsTopPin";
@@ -33,6 +25,7 @@ export interface LyricsCanvasRefs {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
   live: RefObject<HTMLCanvasElement | null>;
+  footer?: RefObject<HTMLDivElement | null>;
 }
 
 export function useLyricsCanvas(
@@ -60,11 +53,29 @@ export function useLyricsCanvas(
     const live = refs.live.current;
     if (!host || !stage || !canvas || !live) return;
     const clock = createMediaClock();
+    let lastFooterTransform = "";
+    let lastFooterVisible: boolean | null = null;
     const renderer = new LyricsCanvasRenderer(
       canvas,
       live,
       clock,
       (atTop, atBottom) => setEdges({ atTop, atBottom }),
+      // no footer, no room kept for it under the last line
+      refs.footer &&
+        ((y, left, visible) => {
+          const footer = refs.footer?.current;
+          if (!footer) return;
+          const transform = `translate3d(${Math.round(left)}px, ${Math.round(y)}px, 0)`;
+          if (transform !== lastFooterTransform) {
+            lastFooterTransform = transform;
+            footer.style.transform = transform;
+          }
+          if (visible !== lastFooterVisible) {
+            lastFooterVisible = visible;
+            footer.style.opacity = visible ? "1" : "0";
+            footer.style.pointerEvents = visible ? "auto" : "none";
+          }
+        }),
     );
     rendererRef.current = renderer;
     const { status, positionMs } = usePlayerStore.getState();
@@ -122,18 +133,6 @@ export function useLyricsCanvas(
   useEffect(() => {
     rendererRef.current?.setFogEnabled(fogEnabled);
   }, [fogEnabled]);
-
-  // Settings → Lyrics: style, color, glow and size live in a persisted
-  // store; each change re-measures and repaints the canvas scene
-  useEffect(() => {
-    const apply = (state: LyricsStyleState) => {
-      rendererRef.current?.setStyle(
-        resolveLyricsTypography(getLyricStyle(state.styleId), state),
-      );
-    };
-    apply(useLyricsStyleStore.getState());
-    return useLyricsStyleStore.subscribe((state) => apply(state));
-  }, []);
 
   return { rendererRef, edges, releasePin };
 }

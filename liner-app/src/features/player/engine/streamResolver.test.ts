@@ -17,10 +17,6 @@ vi.mock("@/shared/youtube", async (importOriginal) => {
   };
 });
 
-vi.mock("@/shared/media/soundcloud/soundcloudCatalogRequest", () => ({
-  getJson: vi.fn().mockRejectedValue(new Error("soundcloud offline")),
-}));
-
 vi.mock("@/shared/media/soundcloud", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/shared/media/soundcloud")>();
@@ -29,8 +25,7 @@ vi.mock("@/shared/media/soundcloud", async (importOriginal) => {
 
 import { resolvePlaybackStream } from "./streamResolver";
 import { clearYoutubeStandInCache } from "./youtubeStandIn";
-import { usePlayerStore } from "../store/playerStore";
-import { getJson } from "@/shared/media/soundcloud/soundcloudCatalogRequest";
+import { clearExactSongVersions } from "./exactSongVersion";
 
 const directStream = {
   url: "https://rr1.googlevideo.com/videoplayback?itag=251",
@@ -70,9 +65,6 @@ afterEach(() => {
   mocks.resolveDirectAudioStream.mockReset();
   mocks.searchRaw.mockReset();
   mocks.resolveSoundCloudStream.mockReset();
-  vi.mocked(getJson).mockReset();
-  vi.mocked(getJson).mockRejectedValue(new Error("soundcloud offline"));
-  usePlayerStore.setState({ soundcloudFallback: true });
   clearYoutubeStandInCache();
 });
 
@@ -90,7 +82,6 @@ describe("resolvePlaybackStream for youtube ids", () => {
   });
 
   it("surfaces the innertube error when youtube cannot play the track", async () => {
-    usePlayerStore.setState({ soundcloudFallback: false });
     mocks.resolveDirectAudioStream.mockRejectedValue(
       new Error("LOGIN_REQUIRED"),
     );
@@ -98,88 +89,6 @@ describe("resolvePlaybackStream for youtube ids", () => {
     await expect(resolvePlaybackStream(track("dQw4w9WgXcQ"))).rejects.toThrow(
       "LOGIN_REQUIRED",
     );
-  });
-
-  it("rescues the track through a soundcloud stand-in when youtube fails", async () => {
-    mocks.resolveDirectAudioStream.mockRejectedValue(
-      new Error("LOGIN_REQUIRED"),
-    );
-    vi.mocked(getJson).mockResolvedValue({
-      collection: [
-        {
-          id: 123,
-          title: "The Weeknd - Blinding Lights",
-          user: { username: "Weeknd Fans" },
-          duration: 200_000,
-        },
-      ],
-    });
-    mocks.resolveSoundCloudStream.mockResolvedValue({
-      url: "https://cf-media.sndcdn.com/standin",
-      mimeType: "audio/mpeg",
-      codec: "aac",
-      bitrate: 128_000,
-      expiresAt: null,
-    });
-
-    const stream = await resolvePlaybackStream(track("dQw4w9WgXcQ"));
-
-    expect(stream).toMatchObject({ url: "https://cf-media.sndcdn.com/standin" });
-    expect(mocks.resolveSoundCloudStream).toHaveBeenCalledWith("sc:123", {
-      signal: undefined,
-    });
-  });
-
-  it("rescues through the soundcloud stand-in when youtube hangs instead of erroring", async () => {
-    // regression: a hung resolution stage used to keep the player in
-    // "loading" forever and silently skip the stand-in, because the rescue
-    // only ran from the catch path. The resolve deadline must convert the
-    // hang into an error so the stand-in gets its chance.
-    vi.useFakeTimers();
-    try {
-      mocks.resolveDirectAudioStream.mockImplementation(
-        () => new Promise(() => {}),
-      );
-      vi.mocked(getJson).mockResolvedValue({
-        collection: [
-          {
-            id: 123,
-            title: "The Weeknd - Blinding Lights",
-            user: { username: "Weeknd Fans" },
-            duration: 200_000,
-          },
-        ],
-      });
-      mocks.resolveSoundCloudStream.mockResolvedValue({
-        url: "https://cf-media.sndcdn.com/standin",
-        mimeType: "audio/mpeg",
-        codec: "aac",
-        bitrate: 128_000,
-        expiresAt: null,
-      });
-
-      const attempt = resolvePlaybackStream(track("dQw4w9WgXcQ"));
-      const expectation = expect(attempt).resolves.toMatchObject({
-        url: "https://cf-media.sndcdn.com/standin",
-      });
-      await vi.advanceTimersByTimeAsync(30_500);
-      await expectation;
-      expect(mocks.resolveSoundCloudStream).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("rethrows the original error when the stand-in finds no match", async () => {
-    mocks.resolveDirectAudioStream.mockRejectedValue(
-      new Error("LOGIN_REQUIRED"),
-    );
-    vi.mocked(getJson).mockResolvedValue({ collection: [] });
-
-    await expect(resolvePlaybackStream(track("dQw4w9WgXcQ"))).rejects.toThrow(
-      "LOGIN_REQUIRED",
-    );
-    expect(mocks.resolveSoundCloudStream).not.toHaveBeenCalled();
   });
 });
 
@@ -193,17 +102,65 @@ describe("resolvePlaybackStream for ids of unknown sources", () => {
     const stream = await resolvePlaybackStream(track("local-file-1"));
 
     expect(mocks.resolveDirectAudioStream).toHaveBeenCalledWith("4NRXx6U8ABQ", {
-      signal: expect.any(AbortSignal),
+      signal: undefined,
     });
     expect(stream).toMatchObject({ url: directStream.url });
   });
 
   it("fails when youtube has no matching track", async () => {
-    usePlayerStore.setState({ soundcloudFallback: false });
     mocks.searchRaw.mockResolvedValue([]);
 
     await expect(resolvePlaybackStream(track("local-file-2"))).rejects.toThrow(
       "No matching YouTube track found",
     );
+  });
+});
+
+describe("resolvePlaybackStream for album rows that are not the song", () => {
+  afterEach(() => clearExactSongVersions());
+
+  it("plays the exact song version instead of the music video", async () => {
+    mocks.searchRaw.mockResolvedValue([
+      searchTrack("Fb3j_yuFh1s", "Blinding Lights", "The Weeknd", 200_000),
+    ]);
+    mocks.resolveDirectAudioStream.mockResolvedValue(directStream);
+
+    await resolvePlaybackStream({
+      ...track("NLZRYQMLDW4"),
+      audioVariant: "music-video",
+    });
+
+    expect(mocks.resolveDirectAudioStream).toHaveBeenCalledWith("Fb3j_yuFh1s", {
+      signal: undefined,
+    });
+  });
+
+  it("keeps the album row when nothing matches exactly", async () => {
+    mocks.searchRaw.mockResolvedValue([
+      searchTrack(
+        "Fb3j_yuFh1s",
+        "Blinding Lights (Remix)",
+        "The Weeknd",
+        200_000,
+      ),
+    ]);
+    mocks.resolveDirectAudioStream.mockResolvedValue(directStream);
+
+    await resolvePlaybackStream({
+      ...track("jvDZEoEdjzo"),
+      audioVariant: "premium-only",
+    });
+
+    expect(mocks.resolveDirectAudioStream).toHaveBeenCalledWith("jvDZEoEdjzo", {
+      signal: undefined,
+    });
+  });
+
+  it("never searches for tracks that are already the song", async () => {
+    mocks.resolveDirectAudioStream.mockResolvedValue(directStream);
+
+    await resolvePlaybackStream(track("dQw4w9WgXcQ"));
+
+    expect(mocks.searchRaw).not.toHaveBeenCalled();
   });
 });

@@ -2,17 +2,13 @@ import { memo, useCallback, useMemo, useState } from "react";
 import SongCard from "./SongCard";
 import { useSongMenuItems } from "../hooks/useSongMenuItems";
 import { playerEngine } from "../engine/playerEngine";
-import type { PlayableTrack } from "../engine/playbackStream";
 import { usePlayerStore } from "../store/playerStore";
-import {
-  useLikeTrack,
-  useUnlikeTrack,
-} from "@/features/library/hooks/useLibraryMutations";
-import { useIsTrackLiked } from "@/features/library/hooks/useIsTrackLiked";
 import { useToast } from "@/shared/ui";
 import { useTranslation } from "@/languages";
 
 import type { TrackArtist } from "@/shared/types";
+import { isLocalTrackId } from "@/shared/media/local";
+import { cn } from "@/shared/lib";
 
 export interface SongCardWithMenuProps {
   id?: string;
@@ -26,8 +22,8 @@ export interface SongCardWithMenuProps {
   duration?: string;
   durationMs?: number;
   releaseDate?: string;
-  dateAdded?: string;
-  albumName?: string;
+  /** replaces the artists of the second line (artist pages) */
+  subtitle?: React.ReactNode;
   explicit?: boolean;
   hideArtists?: boolean;
   imageShape?: "square" | "circle";
@@ -47,8 +43,14 @@ export interface SongCardWithMenuProps {
   trailingAction?: React.ReactNode;
   /** play queue rows: adds "Remove from queue" to the card menu */
   onRemoveFromQueue?: () => void;
-  /** "on this device" rows: adds "Remove from device" and hides cloud-only actions */
   onRemoveFromDevice?: () => void;
+  /**
+   * listed but not playable yet (a track of an upcoming album): greyed out, as youtube music
+   * shows it, with "Not out yet" in the row where the length goes, and nothing on it reacts
+   * (no play, no menu)
+   */
+  unavailable?: boolean;
+  showSource?: boolean;
 }
 
 function SongCardWithMenu({
@@ -63,8 +65,7 @@ function SongCardWithMenu({
   duration,
   durationMs,
   releaseDate,
-  dateAdded,
-  albumName,
+  subtitle,
   explicit,
   hideArtists,
   imageShape,
@@ -84,6 +85,8 @@ function SongCardWithMenu({
   trailingAction,
   onRemoveFromQueue,
   onRemoveFromDevice,
+  unavailable,
+  showSource,
 }: SongCardWithMenuProps) {
   const resolvedDurationMs = useMemo(() => {
     if (durationMs !== undefined) return durationMs;
@@ -120,33 +123,11 @@ function SongCardWithMenu({
     y: number;
   } | null>(null);
 
-  // hovering the row auditions this track (only when nothing is playing)
-  const previewTrack = useMemo<PlayableTrack | undefined>(() => {
-    if (!id || !onPlay) return undefined;
-    return { id, title, artists: artists ?? "", durationMs: resolvedDurationMs };
-  }, [id, title, artists, resolvedDurationMs, onPlay]);
-
   const { t } = useTranslation();
   const { toast } = useToast();
   const trackDoubleClickBehavior = usePlayerStore(
     (state) => state.trackDoubleClickBehavior,
   );
-
-  // liked-state heart ("see which songs I like in an album/playlist"):
-  // wired automatically for every row with a track id — red filled heart when
-  // liked, outline heart on hover to like from the row itself
-  const likedEntry = useIsTrackLiked(id);
-  const likeMutation = useLikeTrack();
-  const unlikeMutation = useUnlikeTrack();
-
-  const handleToggleLike = useCallback(() => {
-    if (!id) return;
-    if (likedEntry) {
-      unlikeMutation.mutate(id);
-    } else {
-      likeMutation.mutate(id);
-    }
-  }, [id, likedEntry, likeMutation, unlikeMutation]);
 
   const handleDoubleClick = useCallback(() => {
     if (!id) return;
@@ -193,6 +174,35 @@ function SongCardWithMenu({
     if (!isOpen) setMenuPosition(null);
   }, []);
 
+  if (unavailable) {
+    return (
+      // no tooltip: the app's tooltip floated off the row, so the note sits in the row itself
+      <div aria-disabled className="cursor-default select-none">
+        <SongCard
+          id={id}
+          title={title}
+          highlight={highlight}
+          artists={artists}
+          artistId={artistId}
+          artistList={artistList}
+          artistsClickable={false}
+          coverUrl={coverUrl}
+          className={cn(className, "pointer-events-none opacity-40")}
+          duration={t("player.not_out_yet")}
+          releaseDate={releaseDate}
+          subtitle={subtitle}
+          explicit={explicit}
+          hideArtists={hideArtists}
+          imageShape={imageShape}
+          trackNumber={trackNumber}
+          compact={compact}
+          icon={icon}
+          menuItems={[]}
+        />
+      </div>
+    );
+  }
+
   return (
     <SongCard
       id={id}
@@ -201,19 +211,18 @@ function SongCardWithMenu({
       artists={artists}
       artistId={artistId}
       artistList={artistList}
-      artistsClickable
+      artistsClickable={!isLocalTrackId(id)}
       coverUrl={coverUrl}
       className={className}
       onPlay={onPlay}
       onDoubleClick={handleDoubleClick}
       duration={duration}
       releaseDate={releaseDate}
-      trackNumber={trackNumber}
-      dateAdded={dateAdded}
-      albumName={albumName}
+      subtitle={subtitle}
       explicit={explicit}
       hideArtists={hideArtists}
       imageShape={imageShape}
+      trackNumber={trackNumber}
       repostedBy={repostedBy}
       menuItems={menuItems}
       menuOpen={menuOpen}
@@ -226,9 +235,7 @@ function SongCardWithMenu({
       showReorderHandle={showReorderHandle}
       onGrabStart={onGrabStart}
       trailingAction={trailingAction}
-      previewTrack={previewTrack}
-      liked={likedEntry}
-      onToggleLike={id ? handleToggleLike : undefined}
+      showSource={showSource}
     />
   );
 }

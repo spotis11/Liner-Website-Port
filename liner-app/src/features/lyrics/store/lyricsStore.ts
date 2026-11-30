@@ -7,11 +7,11 @@ import {
   type SyncedLine,
 } from "../engine/lyricsParser";
 import type { Lyric } from "@braccato/parsers";
+import { hasUsableLyrics } from "./lyricsCache";
 import type {
   LyricsCandidate,
   LyricsSyncLevel,
 } from "@/shared/contracts/lyrics";
-import { hasUsableLyrics } from "./lyricsCache";
 
 export interface LyricsProviderOption {
   provider: string;
@@ -162,6 +162,9 @@ export const useLyricsStore = create<LyricsState>()(
 
         set({
           ...state,
+          ...(state.availableProviders
+            ? { availableProviders: withUsableLyrics(state.availableProviders) }
+            : {}),
           // a new track or any words clear an instrumental answer unless it is set again
           instrumental:
             state.instrumental ??
@@ -171,13 +174,8 @@ export const useLyricsStore = create<LyricsState>()(
           baseSyncedLines: baseSynced,
           braccatoLyrics: adjusted.braccatoLyrics,
           syncedLines: adjusted.syncedLines,
-          ...(state.availableProviders
-            ? { availableProviders: withUsableLyrics(state.availableProviders) }
-            : {}),
         });
 
-        // the active provider turned out to produce zero lines — fall over to
-        // the first provider that does instead of staring at an empty pane
         const next = get();
         const activeIsListed = next.availableProviders.some(
           (p) => p.provider === next.activeProvider,

@@ -56,7 +56,17 @@ import { detectCompositor } from "./compositor/index.js";
 import { BundleManager } from "./bundle-manager.js";
 import { createBundleErrorStamp } from "./bundle-stamp.js";
 import { createSleepBlocker } from "./sleep-blocker.js";
-import { needsOpenCors, withOpenCors } from "./cors.js";
+import { keepsOwnCors, needsOpenCors, withOpenCors } from "./cors.js";
+import { UPDATES_DISABLED, useChannelData } from "./channel.js";
+import {
+  EDGE_REQUEST_URLS,
+  isEdgeUrl,
+  rememberOrigin,
+  setEdgeKey,
+  takeOrigin,
+  watchClearance,
+  withEdgeHeaders,
+} from "./edge-headers.js";
 import { createShutdown } from "./shutdown.js";
 import {
   clampResizeToArea,
@@ -66,12 +76,14 @@ import {
   restoreUnderCursor,
 } from "./window-drag.js";
 import {
-  isWindows11,
-  loadSnapPreviewAddon,
-  NativeSnapPreview,
-} from "./snap-native.js";
+  createWindowStateStore,
+  restorableBounds,
+  type WindowSnapshot,
+} from "./window-state.js";
 import { DiscordRpcManager } from "./discord.js";
 import { PoTokenService } from "./youtube/potoken.js";
+import { confineToApp, handleTrusted, onTrusted } from "./ipc-guard.js";
+import { setupLocalTracks } from "./local-tracks/ipc.js";
 import {
   createSavedTrackLibrary,
   setupSavedTracks,
@@ -81,6 +93,7 @@ import {
   installNetSimulation,
   simulatedResponseStatus,
 } from "./netsim/install.js";
+import { registerLocalTrackScheme } from "./local-tracks/protocol.js";
 import { attachZoomControls } from "./zoom.js";
 import {
   YOUTUBE_REQUEST_URLS,
@@ -101,11 +114,17 @@ app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-zero-copy");
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-native-gpu-memory-buffers");
+// grayscale antialiasing instead of coloured subpixel (ClearType-style) text,
+// the soft macOS look; macOS itself has dropped subpixel text already
+if (process.platform !== "darwin") {
+  app.commandLine.appendSwitch("disable-lcd-text");
+}
 // forces resilient http/1.1 to prevent chromium err_http2_ping_failed on dropped network frames
 app.commandLine.appendSwitch("disable-http2");
 if (detectCompositor() !== "none") {
   app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 }
+registerLocalTrackScheme();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,6 +144,22 @@ let thumbar: ThumbarController | null = null;
 let bundleManager: BundleManager | null = null;
 let discordRpcManager: DiscordRpcManager | null = null;
 let poTokenService: PoTokenService | null = null;
+let windowStateStore: ReturnType<typeof createWindowStateStore> | null = null;
+
+function getWindowStateStore() {
+  windowStateStore ??= createWindowStateStore(
+    path.join(app.getPath("userData"), "window-state.json"),
+  );
+  return windowStateStore;
+}
+
+function mainWindowSnapshot(): WindowSnapshot | null {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  return {
+    bounds: mainWindow.getNormalBounds(),
+    maximized: mainWindow.isMaximized(),
+  };
+}
 
 // every helper process we spawn (tracert, icon cache refresh, ...) is tracked so
 // quitting can kill whatever is still running instead of leaving orphans behind
@@ -137,11 +172,8 @@ const execFile = ((...args: Parameters<typeof nodeExecFile>) => {
   return child;
 }) as typeof nodeExecFile;
 
-// single owner of "the app is going away": releases the overlay, shortcuts,
 // translucent "drop to maximize" preview shown while dragging to the top edge
 let snapPreview: BaseWindow | null = null;
-// compositor-driven preview (native add-on); preferred over snapPreview when built
-let nativeSnap: NativeSnapPreview | null = null;
 
 function syncResizable() {
   if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed())
@@ -150,26 +182,16 @@ function syncResizable() {
   if (mainWindow.isResizable() === locked) mainWindow.setResizable(!locked);
 }
 
-// maximize / restore: on windows 11 with the native add-on, a vsync-paced morph of a
-// live thumbnail (see NativeSnapPreview.morph); otherwise instant
 function maximizeWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const resize = () => {
-    mainWindow?.maximize();
-    syncResizable();
-  };
-  if (nativeSnap) nativeSnap.morph(resize);
-  else resize();
+  mainWindow.maximize();
+  syncResizable();
 }
 
 function unmaximizeWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const resize = () => {
-    mainWindow?.unmaximize();
-    syncResizable();
-  };
-  if (nativeSnap) nativeSnap.morph(resize);
-  else resize();
+  mainWindow.unmaximize();
+  syncResizable();
 }
 
 // single owner of "the app is going away": releases the overlay, shortcuts,
@@ -186,8 +208,6 @@ const shutdown = createShutdown({
     () => {
       if (snapPreview && !snapPreview.isDestroyed()) snapPreview.destroy();
       snapPreview = null;
-      nativeSnap?.destroy();
-      nativeSnap = null;
     },
     () => {
       poTokenService?.destroy();
@@ -202,6 +222,7 @@ const shutdown = createShutdown({
       }
       spawnedChildren.clear();
     },
+    () => windowStateStore?.flush(mainWindowSnapshot),
     () => {
       // destroy() skips close handlers, so a hidden or stuck window cannot veto the quit
       for (const win of BrowserWindow.getAllWindows()) {
@@ -243,14 +264,26 @@ const MIN_WINDOW_WIDTH = 1100;
 const MIN_WINDOW_HEIGHT = 705;
 
 function createWindow() {
+  const windowState = getWindowStateStore();
+  const restoredBounds = restorableBounds(
+    windowState.get(),
+    screen.getAllDisplays().map((display) => display.workArea),
+    { width: MIN_WINDOW_WIDTH, height: MIN_WINDOW_HEIGHT },
+  );
   mainWindow = new BrowserWindow({
     title: "Liner",
     icon: path.join(process.env.VITE_PUBLIC!, "icon.png"),
-    width: DEFAULT_WINDOW_WIDTH,
-    height: DEFAULT_WINDOW_HEIGHT,
+    ...(restoredBounds ?? {
+      width: DEFAULT_WINDOW_WIDTH,
+      height: DEFAULT_WINDOW_HEIGHT,
+    }),
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    frame: false,
+    // macos only reveals the menu bar on hover in native fullscreen for titled windows,
+    // so keep the native frame there with its title bar and traffic lights hidden
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hidden" as const }
+      : { frame: false }),
     transparent: true,
     backgroundColor: "#00000000",
     hasShadow: false,
@@ -265,6 +298,11 @@ function createWindow() {
       webSecurity: true,
     },
   });
+
+  // the custom window controls replace the native traffic lights
+  if (process.platform === "darwin")
+    mainWindow.setWindowButtonVisibility(false);
+  mainWindow.on("focus", () => poTokenService?.warm());
 
   // sync window state changes to renderer
   const broadcastWindowState = () => {
@@ -286,6 +324,14 @@ function createWindow() {
   mainWindow.on("unmaximize", onMaximizeStateChanged);
   mainWindow.on("enter-full-screen", onMaximizeStateChanged);
   mainWindow.on("leave-full-screen", onMaximizeStateChanged);
+  if (process.platform === "darwin") {
+    mainWindow.on("enter-full-screen", () =>
+      mainWindow?.setWindowButtonVisibility(true),
+    );
+    mainWindow.on("leave-full-screen", () =>
+      mainWindow?.setWindowButtonVisibility(false),
+    );
+  }
   // transparent windows "maximize" by filling the work area, so catch it on resize too
   mainWindow.on("resize", syncResizable);
 
@@ -336,6 +382,16 @@ function createWindow() {
     screen.off("display-removed", fitMinimumToDisplay);
   });
   keepInsideWorkArea();
+  if (restoredBounds && windowState.get().maximized) {
+    mainWindow.maximize();
+    syncResizable();
+  }
+  const trackWindowState = () => windowState.track(mainWindowSnapshot);
+  mainWindow.on("resize", trackWindowState);
+  mainWindow.on("move", trackWindowState);
+  mainWindow.on("maximize", trackWindowState);
+  mainWindow.on("unmaximize", trackWindowState);
+  mainWindow.on("close", () => windowState.flush(mainWindowSnapshot));
   mainWindow.on("minimize", () => {
     broadcastWindowState();
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -349,12 +405,7 @@ function createWindow() {
   mainWindow.on("hide", broadcastWindowState);
   mainWindow.on("show", broadcastWindowState);
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https:") || url.startsWith("http:")) {
-      shell.openExternal(url);
-    }
-    return { action: "deny" };
-  });
+  confineToApp(mainWindow.webContents);
 
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
     console.error(
@@ -436,7 +487,7 @@ function createWindow() {
     const manager = bundleManager;
     const win = mainWindow;
     void (async () => {
-      if (app.isPackaged)
+      if (app.isPackaged && !UPDATES_DISABLED)
         await manager.updateBeforeLaunch().catch(() => undefined);
       if (!win.isDestroyed()) win.loadFile(manager.getEffectiveIndexPath());
     })();
@@ -456,8 +507,6 @@ function createWindow() {
     // a hidden drag-snap preview would otherwise keep window-all-closed from firing
     if (snapPreview && !snapPreview.isDestroyed()) snapPreview.destroy();
     snapPreview = null;
-    nativeSnap?.destroy();
-    nativeSnap = null;
     poTokenService?.destroy();
     mainWindow = null;
     if (process.platform === "darwin") {
@@ -474,6 +523,8 @@ function createWindow() {
   mainWindow.on("show", () => thumbar?.refresh());
   mainWindow.on("restore", () => thumbar?.refresh());
 }
+
+useChannelData(app);
 
 // Single instance lock
 const gotTheLock = app.requestSingleInstanceLock();
@@ -530,6 +581,7 @@ if (!gotTheLock) {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
     }
     const savedTracks = createSavedTrackLibrary();
+    setupLocalTracks(savedTracks);
     setupSavedTracks(savedTracks);
     installNetSimulation(session.defaultSession);
     setupNetProbe();
@@ -547,10 +599,13 @@ if (!gotTheLock) {
           mainWindow.webContents.send("overlay:action", { type });
       },
     );
-    ipcMain.on(
+    onTrusted(
       "touchbar:update-state",
       (_event, state: { status: string; track?: unknown }) => {
         updateSleepBlocker(state.status);
+        poTokenService?.setPlaybackActive(
+          state.status === "playing" || state.status === "loading",
+        );
         thumbar?.update(state);
       },
     );
@@ -565,32 +620,16 @@ if (!gotTheLock) {
         path.join(RENDERER_DIST, "index.html"),
     );
     overlayManager.setMainWindow(mainWindow);
-    // F in the overlay: the window grows back out of the pill (windows 11 + add-on)
-    overlayManager.setFocusMainHandler((restore) => {
-      const overlay = overlayManager;
-      if (nativeSnap && overlay) {
-        overlay.holdForTransition(); // it is closed (hidden) once the transform lands
-        void nativeSnap.fromOverlay(overlay.getWindow(), restore, () =>
-          overlay.closeOverlay(),
-        );
-      } else restore();
-    });
-    overlayManager.setRestoreInterceptor(() => {
-      const overlay = overlayManager;
-      if (!nativeSnap || !overlay || !nativeSnap.takeRestoredCloaked())
-        return false;
-      void nativeSnap.fromOverlay(
-        overlay.getWindow(),
-        () => {},
-        () => overlay.closeOverlay(),
-        true,
-      );
-      return true;
-    });
     overlayManager.registerShortcut();
+    overlayManager.registerMediaShortcuts();
 
     discordRpcManager = new DiscordRpcManager();
     poTokenService = new PoTokenService(path.join(__dirname, "preload.cjs"));
+    onTrusted("window:presence", (event) => {
+      if (event.sender !== mainWindow?.webContents) return;
+      overlayManager?.noteMainPresence();
+      poTokenService?.warm();
+    });
 
     const isHyprland = Boolean(
       process.env.HYPRLAND_INSTANCE_SIGNATURE ||
@@ -599,26 +638,13 @@ if (!gotTheLock) {
     );
 
     // window controls
-    ipcMain.handle("window:minimize", () => {
+    handleTrusted("window:minimize", () => {
       // cannot minimize a native fullscreen window or under hyprland tiling wm
       if (!mainWindow || mainWindow.isFullScreen() || isHyprland) return;
-      // windows 11 + add-on: the window flies into the overlay pill it is about to become
-      if (
-        nativeSnap &&
-        overlayManager?.willShowOnMinimize() &&
-        overlayManager.isReadyForTransition()
-      ) {
-        const overlay = overlayManager;
-        void nativeSnap.toOverlay(
-          (beforeShow) => overlay.openForTransition(beforeShow),
-          () => mainWindow?.minimize(),
-        );
-        return;
-      }
       mainWindow.minimize();
     });
 
-    ipcMain.handle("window:toggle-maximize", () => {
+    handleTrusted("window:toggle-maximize", () => {
       if (!mainWindow) return;
       // on macos, frameless windows enter native fullscreen mode
       if (process.platform === "darwin") {
@@ -634,24 +660,37 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle("window:toggle-fullscreen", () => {
+    handleTrusted("window:toggle-fullscreen", () => {
       if (!mainWindow) return;
       mainWindow.setFullScreen(!mainWindow.isFullScreen());
     });
 
-    ipcMain.handle("window:close", () => {
+    handleTrusted("window:close", () => {
       mainWindow?.close();
     });
 
-    ipcMain.handle("window:is-maximized", () => {
+    handleTrusted("window:is-maximized", () => {
       return mainWindow?.isMaximized() ?? false;
     });
 
-    ipcMain.handle("window:is-fullscreen", () => {
+    handleTrusted("window:is-fullscreen", () => {
       return mainWindow?.isFullScreen() ?? false;
     });
 
-    ipcMain.handle("app:get-version", () => {
+    handleTrusted("window:get-remember-bounds", () =>
+      getWindowStateStore().remembers(),
+    );
+
+    handleTrusted("window:set-remember-bounds", (_event, enabled: unknown) => {
+      const remember = enabled === true;
+      getWindowStateStore().setRemember(
+        remember,
+        remember ? mainWindowSnapshot() : null,
+      );
+      return remember;
+    });
+
+    handleTrusted("app:get-version", () => {
       return app.getVersion();
     });
 
@@ -758,7 +797,7 @@ if (!gotTheLock) {
       if (removedAny) refreshLinuxIconCaches();
     };
 
-    ipcMain.handle(
+    handleTrusted(
       "app:set-icon",
       async (_event, dataUrl: string, options?: { isDefault?: boolean }) => {
         if (!mainWindow || !dataUrl) return;
@@ -810,15 +849,22 @@ if (!gotTheLock) {
       },
     );
 
+    watchClearance(session.defaultSession);
     session.defaultSession.webRequest.onBeforeSendHeaders(
       {
         urls: [
           ...YOUTUBE_REQUEST_URLS,
           "*://api.music.apple.com/*",
           "*://amp-api.music.apple.com/*",
+          ...EDGE_REQUEST_URLS,
         ],
       },
       (details, callback) => {
+        if (isEdgeUrl(details.url)) {
+          rememberOrigin(details.id, details.requestHeaders);
+          callback({ requestHeaders: withEdgeHeaders(details.requestHeaders) });
+          return;
+        }
         const requestHeaders: Record<string, string> = {};
         let userAgentOverride: string | undefined;
         for (const [name, value] of Object.entries(details.requestHeaders)) {
@@ -849,7 +895,17 @@ if (!gotTheLock) {
     // local api (see .env.example)
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       const cors = needsOpenCors(details.url, !app.isPackaged)
-        ? withOpenCors(details.responseHeaders, details.method)
+        ? withOpenCors(
+            details.responseHeaders,
+            details.method,
+            keepsOwnCors(details.url, !app.isPackaged),
+            isEdgeUrl(details.url)
+              ? takeOrigin(
+                  details.id,
+                  details.referrer || details.webContents?.getURL(),
+                )
+              : undefined,
+          )
         : {};
       const statusLine = simulatedResponseStatus(details.url, details.method);
       callback(
@@ -873,24 +929,14 @@ if (!gotTheLock) {
       });
     });
 
-    const openFolderOrItem = async (customPath?: string) => {
+    const revealExportOrDownloads = async () => {
       try {
-        const targetPath = customPath || lastSavedExportPath;
-        if (targetPath && fs.existsSync(targetPath)) {
-          // opens explorer/finder highlighting the exported file
-          shell.showItemInFolder(targetPath);
+        if (lastSavedExportPath && fs.existsSync(lastSavedExportPath)) {
+          shell.showItemInFolder(lastSavedExportPath);
           return true;
         }
-        if (targetPath) {
-          const dir = path.dirname(targetPath);
-          if (fs.existsSync(dir)) {
-            await shell.openPath(dir);
-            return true;
-          }
-        }
-        const downloadsPath = app.getPath("downloads");
-        await shell.openPath(downloadsPath);
-        return true;
+        const error = await shell.openPath(app.getPath("downloads"));
+        return error === "";
       } catch (err) {
         console.error(
           "\x1b[41;37m shell \x1b[0m open-export-folder error:",
@@ -900,19 +946,9 @@ if (!gotTheLock) {
       }
     };
 
-    ipcMain.handle(
-      "shell:open-downloads",
-      async (_event, customPath?: string) => {
-        return openFolderOrItem(customPath);
-      },
-    );
+    handleTrusted("shell:open-downloads", () => revealExportOrDownloads());
 
-    ipcMain.handle(
-      "shell:open-export-folder",
-      async (_event, customPath?: string) => {
-        return openFolderOrItem(customPath);
-      },
-    );
+    handleTrusted("shell:open-export-folder", () => revealExportOrDownloads());
 
     // locates provider path where cache is collected
     const getCacheDirectory = () => {
@@ -982,7 +1018,7 @@ if (!gotTheLock) {
       } catch {}
     };
 
-    ipcMain.handle("storage:get-cache-stats", async () => {
+    handleTrusted("storage:get-cache-stats", async () => {
       try {
         const userData = app.getPath("userData");
         const cachePath = getCacheDirectory();
@@ -1035,7 +1071,7 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle("shell:open-cache-folder", async () => {
+    handleTrusted("shell:open-cache-folder", async () => {
       try {
         const cachePath = getCacheDirectory();
         await shell.openPath(cachePath);
@@ -1049,7 +1085,7 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle("storage:clear-covers-cache", async () => {
+    handleTrusted("storage:clear-covers-cache", async () => {
       try {
         await session.defaultSession.clearStorageData({
           storages: ["serviceworkers", "cachestorage"],
@@ -1066,7 +1102,7 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle(
+    handleTrusted(
       "storage:clear-audio-cache",
       async (_event, clearEntireDb?: boolean) => {
         try {
@@ -1093,7 +1129,7 @@ if (!gotTheLock) {
     );
 
     // clears chromium http and v8 code cache
-    ipcMain.handle("storage:clear-http-cache", async () => {
+    handleTrusted("storage:clear-http-cache", async () => {
       try {
         await session.defaultSession.clearCache();
         await session.defaultSession.clearCodeCaches({});
@@ -1143,10 +1179,13 @@ if (!gotTheLock) {
     // native window created (and primed) in the background after startup, and per
     // drag move only a couple of cheap checks run.
     // a windows 11 exclusive (elsewhere dragging to the top just moves the window)
-    const snapEnabled = isWindows11();
+    const winBuild =
+      process.platform === "win32"
+        ? Number(os.release().split(".")[2] ?? 0)
+        : 0;
+    const snapEnabled = winBuild >= 22000;
     // acrylic needs windows 11 22h2 (build 22621)+; older builds get a flat tint
-    const acrylicSupported =
-      snapEnabled && Number(os.release().split(".")[2] ?? 0) >= 22621;
+    const acrylicSupported = snapEnabled && winBuild >= 22621;
     const SNAP_RELEASE_PX = 24; // armed snap holds until the cursor is this far below the edge
     const SNAP_INSET = 8; // gap between the preview and the work area edges
 
@@ -1222,31 +1261,6 @@ if (!gotTheLock) {
           setTimeout(warmUp, 1000);
           return;
         }
-        // preferred: the compositor-driven native preview (smooth, no per-frame work)
-        const addon = loadSnapPreviewAddon(
-          process.env.APP_ROOT ?? path.join(__dirname, ".."),
-        );
-        if (addon) {
-          nativeSnap = NativeSnapPreview.create(addon, () => mainWindow, {
-            insetDip: SNAP_INSET,
-            tuckInsetDip: 20,
-            radiusDip: 8,
-            growMs: 220,
-            collapseMs: 240,
-            tint: 0x29808080,
-            tintNoBlur: 0x9a767676,
-          });
-          if (nativeSnap) {
-            nativeSnap.prime(screen.getPrimaryDisplay());
-            overlayManager?.enablePrewarm(); // the first hand-off to the overlay starts at once
-            return;
-          }
-        }
-        if (!addon)
-          console.warn(
-            "[snap-preview] native add-on not available (using the plain preview)",
-          );
-        // fallback: a plain acrylic window, shown / hidden without animation
         try {
           createSnapPreview();
         } catch {
@@ -1284,10 +1298,6 @@ if (!gotTheLock) {
     const armSnap = (display: Display) => {
       snapArmed = true;
       snapDisplay = display;
-      if (nativeSnap) {
-        nativeSnap.arm(display);
-        return;
-      }
       const preview = snapPreview;
       // not ready yet: still armed for drop-to-maximize, just no preview this time
       if (!snapReady || !preview || preview.isDestroyed()) return;
@@ -1308,10 +1318,6 @@ if (!gotTheLock) {
     const disarmSnap = () => {
       snapArmed = false;
       snapDisplay = null;
-      if (nativeSnap) {
-        nativeSnap.collapse();
-        return;
-      }
       hidePreview();
     };
 
@@ -1324,7 +1330,6 @@ if (!gotTheLock) {
         mainWindow.isMaximized()
       ) {
         if (snapArmed || previewVisible) disarmSnap();
-        else nativeSnap?.follow();
         return;
       }
       snapArmed = false;
@@ -1346,15 +1351,6 @@ if (!gotTheLock) {
       };
       if (parked.x !== from.x || parked.y !== from.y)
         mainWindow.setBounds(parked);
-      // the window morphs into the screen over the blur (native add-on), or fills it at
-      // once with the plain fallback preview
-      if (nativeSnap) {
-        nativeSnap.morph(() => {
-          mainWindow?.maximize();
-          syncResizable();
-        });
-        return;
-      }
       mainWindow.maximize();
       syncResizable();
       if (previewVisible) previewHideTimer = setTimeout(hidePreview, 120);
@@ -1373,8 +1369,6 @@ if (!gotTheLock) {
         if (!snapArmed || snapDisplay?.id !== display.id) armSnap(display);
       } else if (snapArmed) {
         disarmSnap();
-      } else {
-        nativeSnap?.follow(); // collapsing: keep the box on the window
       }
     };
 
@@ -1392,37 +1386,30 @@ if (!gotTheLock) {
           : null;
       const targetUnderCursor = (size: { width: number; height: number }) =>
         restoreUnderCursor(maximized, size, screen.getCursorScreenPoint());
-      const resize = () => {
-        if (!mainWindow) return;
-        mainWindow.unmaximize();
-        mainWindow.setBounds(
-          targetUnderCursor(restoredSize ?? mainWindow.getBounds()),
-        );
-        syncResizable();
-        // the drag continues from where the window landed
-        if (dragging) beginDrag();
-      };
-      // windows 11 + add-on: the window shrinks down into place under the cursor and
-      // keeps following it (see followMorph in drag-move)
-      if (nativeSnap) nativeSnap.morphDragOut(resize);
-      else resize();
+      mainWindow.unmaximize();
+      mainWindow.setBounds(
+        targetUnderCursor(restoredSize ?? mainWindow.getBounds()),
+      );
+      syncResizable();
+      // the drag continues from where the window landed
+      if (dragging) beginDrag();
     };
 
-    ipcMain.on("window:drag-start", () => {
+    onTrusted("window:drag-start", () => {
       if (!mainWindow || mainWindow.isFullScreen()) return;
       dragging = true;
       if (mainWindow.isMaximized()) restoreForDrag();
       beginDrag();
     });
 
-    ipcMain.on("window:drag-end", () => {
+    onTrusted("window:drag-end", () => {
       dragging = false;
       dragStartCursor = null;
       dragStartBounds = null;
       if (snapEnabled) settleSnap();
     });
 
-    ipcMain.on("window:drag-move", () => {
+    onTrusted("window:drag-move", () => {
       if (!mainWindow || mainWindow.isFullScreen()) return;
       if (mainWindow.isMaximized()) {
         restoreForDrag();
@@ -1442,12 +1429,11 @@ if (!gotTheLock) {
       ) {
         mainWindow.setBounds(next);
       }
-      nativeSnap?.followMorph(); // restoring from maximize: keep the morph on the window
       if (snapEnabled) trackSnap(cursor);
     });
 
     // signing ipc handlers
-    ipcMain.handle("signer:sign-cover-url", (_event, payload: string) => {
+    handleTrusted("signer:sign-cover-url", (_event, payload: string) => {
       try {
         return signCoverUrl(payload);
       } catch (err: any) {
@@ -1456,7 +1442,9 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle(
+    onTrusted("edge:set-key", (_event, key: unknown) => setEdgeKey(key));
+
+    handleTrusted(
       "signer:sign-request",
       (_event, request: SignRequestInput) => {
         try {
@@ -1468,7 +1456,7 @@ if (!gotTheLock) {
       },
     );
 
-    ipcMain.handle(
+    handleTrusted(
       "signer:sign-monitor-request",
       (_event, request: SignRequestInput) => {
         try {
@@ -1483,7 +1471,7 @@ if (!gotTheLock) {
       },
     );
 
-    ipcMain.handle(
+    handleTrusted(
       "signer:sign-raw-payload",
       (_event, payload: number[] | Uint8Array) => {
         try {
@@ -1499,7 +1487,7 @@ if (!gotTheLock) {
       },
     );
 
-    ipcMain.handle(
+    handleTrusted(
       "signer:sync-time",
       (_event, dateHeaderOrMs: string | number) => {
         try {
@@ -1514,7 +1502,7 @@ if (!gotTheLock) {
       },
     );
 
-    ipcMain.handle("signer:get-time-offset", () => {
+    handleTrusted("signer:get-time-offset", () => {
       return getServerTimeOffset();
     });
 
@@ -1528,7 +1516,7 @@ if (!gotTheLock) {
 
     // offline-dump diagnostics: real dns + tcp from the user machine.
     // hosts come from the renderer but are re-validated here.
-    ipcMain.handle(
+    handleTrusted(
       "net:diagnose",
       async (_event, hosts: unknown): Promise<MainNetResult> => {
         const list = (
@@ -1887,9 +1875,12 @@ if (!gotTheLock) {
       });
     });
 
-    ipcMain.handle("updater:check-for-updates", async () => {
+    handleTrusted("updater:check-for-updates", async () => {
       if (!app.isPackaged) {
         return { available: false, error: "Updater is disabled in dev mode" };
+      }
+      if (UPDATES_DISABLED) {
+        return { available: false, error: "Updates are off in this build" };
       }
       try {
         const result = await autoUpdater.checkForUpdates();
@@ -1912,7 +1903,7 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle("updater:download-update", async () => {
+    handleTrusted("updater:download-update", async () => {
       if (!app.isPackaged) {
         return { success: false, error: "Updater is disabled in dev mode" };
       }
@@ -1927,7 +1918,7 @@ if (!gotTheLock) {
       }
     });
 
-    ipcMain.handle("updater:quit-and-install", () => {
+    handleTrusted("updater:quit-and-install", () => {
       setImmediate(() => {
         autoUpdater.quitAndInstall(false, true);
       });
@@ -1936,6 +1927,9 @@ if (!gotTheLock) {
 
     // OTA bundle updater IPC handlers
     ipcMain.handle("bundle:check", async () => {
+      if (UPDATES_DISABLED) {
+        return { available: false, error: "Updates are off in this build" };
+      }
       if (!bundleManager) {
         return {
           available: false,
@@ -1946,6 +1940,9 @@ if (!gotTheLock) {
     });
 
     ipcMain.handle("bundle:download-and-install", async (_event, manifest) => {
+      if (UPDATES_DISABLED) {
+        return { success: false, error: "Updates are off in this build" };
+      }
       if (!bundleManager) {
         return { success: false, error: "Bundle updater inactive (dev mode)" };
       }
@@ -1976,7 +1973,7 @@ if (!gotTheLock) {
     });
 
     // automatic update check after window initialization (packaged app only)
-    if (app.isPackaged) {
+    if (app.isPackaged && !UPDATES_DISABLED) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch((err) => {
           console.error(

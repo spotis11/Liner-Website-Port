@@ -1,4 +1,7 @@
 import { useSearchParams } from "react-router-dom";
+import { useStableNavigate } from "@/shared/hooks/useStableNavigate";
+import { PlaylistByline } from "./PlaylistByline";
+import PlayIcon from "@/shared/ui/PlayIcon";
 import { preloadCoverArt } from "@/features/covers/lib/coverArt";
 import {
   useCallback,
@@ -16,34 +19,26 @@ import {
   useToast,
   ReorderDropPlaceholder,
   FloatingDragCard,
-  EntityHero,
-  HERO_TITLE_CLASS,
+  CoverBanner,
+  BANNER_TITLE_CLASS,
   HERO_SUBTITLE_CLASS,
-  HERO_CHIP_CLASS,
+  HeroMeta,
   HERO_BUTTON_CLASS,
   HERO_GLASS_BUTTON_CLASS,
   HERO_GLASS_CLASS,
+  ListPanel,
 } from "@/shared/ui";
-import { usePageBackdrop } from "@/shared/lib";
-import {
-  useClassicSurfaces,
-  useHasCustomBackground,
-} from "@/features/settings/store/customizationStore";
 import { useLikesCover } from "../hooks/useLikesCover";
 import { useSavedTracksStore } from "../saved";
-import { usePlaylistOfflineDownloads } from "../hooks/usePlaylistOfflineDownloads";
 import { isSavedTrack } from "@/shared/media/saved";
 import { useAuthStore } from "@/features/auth";
 import { userDisplayName } from "@/entities/user";
 import {
   AddLine,
-  PlayFill,
   More1Fill,
   PlaylistFill,
-  MusicLine,
   CheckLine,
   ShareForwardLine,
-  DownloadLine,
 } from "@mingcute/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -51,11 +46,11 @@ import {
   LuTrash2,
   LuText,
   LuShuffle,
-  LuCamera,
-  LuRotateCcw,
-  LuImagePlus,
+  LuGlobe,
+  LuLock,
+  LuPlus,
+  LuArrowUpRight,
 } from "react-icons/lu";
-import { buildShareUrl } from "@/shared/utils/share";
 import Button from "@/shared/ui/Button";
 import DropdownMenu from "@/shared/ui/DropdownMenu";
 import SongCardWithMenu from "@/features/player/ui/SongCardWithMenu";
@@ -67,6 +62,8 @@ import {
   useLikedTracks,
   useReorderPlaylistTracks,
   reloadLikedTracks,
+  usePlaylistVisibility,
+  useCopyPlaylist,
 } from "../hooks";
 import { statusOf } from "@/features/connectivity";
 import { useListReorder } from "@/shared/hooks";
@@ -80,16 +77,11 @@ import {
   TrackSearchEmpty,
 } from "./TrackSearch";
 import { useTrackSort, TrackSortMenu } from "./TrackSort";
-import {
-  useCustomPlaylistCoverUrl,
-  setCustomCover,
-  removeCustomCover,
-  fileToSquareCoverBlob,
-} from "@/features/covers";
 
 interface TrackItemProps {
   track: Track;
   playlistId?: string;
+  editable?: boolean;
   playlistTitle: string;
   playlistCoverUrl: string;
   allTracks: Track[];
@@ -102,6 +94,7 @@ interface TrackItemProps {
 const TrackItem = memo(function TrackItem({
   track,
   playlistId,
+  editable,
   playlistTitle,
   playlistCoverUrl,
   allTracks,
@@ -125,8 +118,8 @@ const TrackItem = memo(function TrackItem({
         artistId={track.artistId}
         artistList={track.artistList}
         coverUrl={track.coverUrl || playlistCoverUrl}
-        playlistId={playlistId}
-        playlistItemId={track.playlistItemId}
+        playlistId={editable ? playlistId : undefined}
+        playlistItemId={editable ? track.playlistItemId : undefined}
         playlistTitle={playlistTitle}
         showReorderHandle={showReorderHandle}
         onGrabStart={onGrabStart}
@@ -146,6 +139,7 @@ const TrackItem = memo(function TrackItem({
   );
 });
 
+/** the square cover above the name: one cover, or a 2×2 grid of the first four */
 function PlaylistHeroCover({
   urls,
   title,
@@ -155,16 +149,21 @@ function PlaylistHeroCover({
   title: string;
   likesCover?: string;
 }) {
+  if (urls.length === 0 && !likesCover) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center">
+        <PlaylistFill size={48} className="text-border-alpha-33" />
+      </div>
+    );
+  }
   if (urls.length === 0) {
-    return likesCover ? (
+    return (
       <img
         src={likesCover}
         alt={title}
         draggable={false}
         className="absolute inset-0 h-full w-full object-cover select-none"
       />
-    ) : (
-      <PlaylistFill size={48} className="text-border-alpha-33" />
     );
   }
   if (urls.length === 1) {
@@ -173,7 +172,7 @@ function PlaylistHeroCover({
         src={urls[0]}
         alt={title}
         fill
-        sizes="180px"
+        sizes="280px"
         className="object-cover"
         draggable={false}
         unoptimized
@@ -244,25 +243,13 @@ function LibraryPlaylistContent() {
 
   const isLoading = isLikesMode ? likesLoading : playlistLoading;
 
-  // custom playlist cover (client-side IndexedDB — the Liner API has no cover
-  // upload endpoint). Overrides the auto-derived track covers everywhere:
-  // hero, library cards, page backdrop and the player playback context.
-  const customCoverUrl = useCustomPlaylistCoverUrl(
-    isLikesMode ? null : decodedId,
-  );
-  const coverInputRef = useRef<HTMLInputElement>(null);
-  const [isCoverBusy, setIsCoverBusy] = useState(false);
   const viewData = (() => {
     if (isLikesMode) {
       if (!likesData) return null;
-      // skip likes the server could not hydrate (no id) — they would render
-      // as blank rows sharing the React key ""
-      const tracks: Track[] = (likesData.tracks ?? []).filter((t) => t.id).map(
-        (t) => ({
-          ...t,
-          playCount: 0,
-        }),
-      );
+      const tracks: Track[] = (likesData.tracks ?? []).map((t) => ({
+        ...t,
+        playCount: 0,
+      }));
       return {
         title: t("playlist.liked_songs"),
         bio: "",
@@ -279,23 +266,17 @@ function LibraryPlaylistContent() {
       title: playlistDetail.title || t("playlist.untitled_playlist"),
       bio,
       countLabel: t("common.tracks", { count: playlistDetail.trackCount }),
-      coverUrl: customCoverUrl || playlistDetail.coverUrl || "",
-      coverUrls: customCoverUrl
-        ? [customCoverUrl]
-        : (playlistDetail.coverUrls ??
-          (playlistDetail.coverUrl ? [playlistDetail.coverUrl] : [])),
+      coverUrl: playlistDetail.coverUrl || "",
+      coverUrls:
+        playlistDetail.coverUrls ??
+        (playlistDetail.coverUrl ? [playlistDetail.coverUrl] : []),
       tracks: playlistDetail.tracks,
       durationMs: playlistDetail.durationMs,
       revision: playlistDetail.revision,
     };
   })();
   const likesCover = useLikesCover();
-  const classicSurfaces = useClassicSurfaces();
-  const hasCustomBg = useHasCustomBackground();
   const { data: playlistList } = usePlaylistsList();
-  // visiting a playlist queues every track for pinned offline download —
-  // the header chip reports "saving 12/45 … available offline"
-  const offlineProgress = usePlaylistOfflineDownloads(viewData?.tracks);
   const summary = isLikesMode
     ? undefined
     : playlistList?.playlists?.find((playlist) => playlist.id === decodedId);
@@ -317,13 +298,6 @@ function LibraryPlaylistContent() {
                 : [],
         }
       : undefined;
-  usePageBackdrop(
-    isLikesMode
-      ? likesCover
-      : (viewData?.coverUrls?.[0] ??
-          (viewData?.coverUrl || undefined) ??
-          preview?.coverUrls[0]),
-  );
 
   useEffect(() => {
     if (isEditingTitle && titleRef.current) {
@@ -378,6 +352,11 @@ function LibraryPlaylistContent() {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [search.activeQuery, sort.option]);
 
+  useEffect(() => {
+    if (!decodedId || sortedTracks.length === 0) return;
+    playerEngine.syncPlaylistTracks(`playlist:${decodedId}`, sortedTracks);
+  }, [decodedId, sortedTracks]);
+
   const handleSearchSubmit = useCallback(() => {
     const first = search.matches?.[0];
     if (!first || !viewData) return;
@@ -428,60 +407,44 @@ function LibraryPlaylistContent() {
     return () => clearTimeout(timer);
   }, [sortedTracks, viewData, toast, t]);
 
-  // ---- custom cover handling ------------------------------------------------
-  const openCoverPicker = useCallback(() => {
-    coverInputRef.current?.click();
-  }, []);
+  // the list store answers a visibility change at once, the details only after a reload
+  const isPublic = summary?.isPublic ?? playlistDetail?.isPublic ?? false;
+  const { changeVisibility, sharePlaylist } = usePlaylistVisibility();
 
-  const handleCoverFile = useCallback(
-    async (file: File | undefined) => {
-      if (!file || !decodedId || isLikesMode) return;
-      if (!file.type.startsWith("image/")) {
-        toast(t("playlist.cover_invalid"), "info");
-        return;
-      }
-      setIsCoverBusy(true);
-      try {
-        const blob = await fileToSquareCoverBlob(file);
-        await setCustomCover(decodedId, blob);
-        toast(t("playlist.cover_updated"), "checkmark", {
-          description: viewData?.title || undefined,
-        });
-      } catch {
-        toast(t("playlist.cover_failed"), "info");
-      } finally {
-        setIsCoverBusy(false);
-        if (coverInputRef.current) coverInputRef.current.value = "";
-      }
-    },
-    [decodedId, isLikesMode, toast, t, viewData?.title],
+  const canEdit =
+    !isLikesMode &&
+    (playlistDetail
+      ? playlistDetail.ownerId === currentUser?.id
+      : Boolean(summary));
+  const isVisitor = !isLikesMode && !canEdit && Boolean(playlistDetail);
+  const savedCopy = isVisitor
+    ? playlistList?.playlists?.find(
+        (playlist) => playlist.sourcePlaylistId === decodedId,
+      )
+    : undefined;
+  const originalAuthor = canEdit
+    ? (playlistDetail?.author ?? summary?.author ?? null)
+    : null;
+  const navigate = useStableNavigate();
+  const { copyPlaylist, isCopying } = useCopyPlaylist();
+  const saveLabel = t(
+    savedCopy ? "playlist.open_copy" : "common.save_to_library",
   );
-
-  const handleResetCover = useCallback(async () => {
-    if (!decodedId) return;
-    try {
-      await removeCustomCover(decodedId);
-      toast(t("playlist.cover_reset"), "checkmark", {
-        description: viewData?.title || undefined,
-      });
-    } catch {
-      // removal failures are non-fatal — cover simply stays as-is
+  const handleSaveOrOpen = useCallback(() => {
+    if (savedCopy) {
+      navigate(`/library/playlist?id=${encodeURIComponent(savedCopy.id)}`);
+    } else if (decodedId) {
+      void copyPlaylist(decodedId);
     }
-  }, [decodedId, toast, t, viewData?.title]);
+  }, [savedCopy, decodedId, navigate, copyPlaylist]);
 
   const handleShare = useCallback(() => {
-    if (typeof navigator !== "undefined" && navigator.clipboard && decodedId) {
-      navigator.clipboard.writeText(buildShareUrl("playlist", decodedId));
-      void api.updatePlaylist(decodedId, { isPublic: true }).catch(() => {});
-      toast(t("common.link_copied"), "checkmark", {
-        description: viewData?.title || undefined,
-      });
-    }
-  }, [decodedId, viewData?.title, toast, t]);
+    if (decodedId) sharePlaylist(decodedId, isPublic, viewData?.title);
+  }, [decodedId, isPublic, sharePlaylist, viewData?.title]);
 
   const handleReorderCommit = useCallback(
     (fromIndex: number, toIndex: number, movingTrack: Track) => {
-      if (!decodedId || !viewData || isLikesMode) return;
+      if (!decodedId || !viewData || !canEdit) return;
       if (fromIndex === toIndex || !movingTrack.playlistItemId) return;
 
       const nextList = [...currentTracks];
@@ -500,7 +463,7 @@ function LibraryPlaylistContent() {
         revision: viewData.revision,
       });
     },
-    [currentTracks, decodedId, isLikesMode, reorderTracks, viewData],
+    [currentTracks, decodedId, canEdit, reorderTracks, viewData],
   );
 
   const {
@@ -627,12 +590,12 @@ function LibraryPlaylistContent() {
   if (!isLoading && loadFailed) {
     return (
       <div className="h-full w-full bg-transparent flex flex-col items-center justify-center gap-[6px] px-[24px] text-center">
-        <span className="text-[15px] font-[600] text-text-primary">
+        <span className="text-title font-[600] text-text-primary">
           {t(
             isLikesMode ? "playlist.likes_load_failed" : "playlist.load_failed",
           )}
         </span>
-        <span className="text-[13px] text-text-secondary">
+        <span className="text-body text-text-secondary">
           {t("playlist.load_failed_desc")}
         </span>
         {isLikesMode ? (
@@ -660,16 +623,6 @@ function LibraryPlaylistContent() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-transparent">
-      {/* hidden picker backing the hero-overlay + more-menu "change cover" */}
-      <input
-        ref={coverInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          void handleCoverFile(e.target.files?.[0]);
-        }}
-      />
       <div className="relative z-1 grid grid-cols-1 w-full h-full min-h-0 overflow-hidden">
         {viewData && (
           <div
@@ -691,68 +644,33 @@ function LibraryPlaylistContent() {
             <div
               ref={scrollRef}
               data-no-window-drag
-              className="relative z-10 flex flex-col h-full w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain box-border pt-(--page-inset-top) pb-(--page-inset-bottom)"
+              className="relative z-10 flex flex-col h-full w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain box-border pb-(--page-inset-bottom)"
               style={{ willChange: "scroll-position" }}
             >
-              <div
-                className="shrink-0 pl-[16px] pr-[12px] pt-[8px]"
-                data-no-window-drag
-              >
-                <EntityHero
-                  cover={
-                    <div className="group/cover relative h-full w-full">
-                      <PlaylistHeroCover
-                        urls={
-                          customCoverUrl
-                            ? [customCoverUrl]
-                            : viewData.coverUrls
-                        }
-                        title={viewData.title}
-                        likesCover={isLikesMode ? likesCover : undefined}
-                      />
-                      {/* custom-cover controls: hover the hero artwork to
-                          change / reset (also available in the more menu) */}
-                      {!isLikesMode && (
-                        <div
-                          className={`absolute inset-0 z-10 flex flex-col items-center justify-center gap-[8px] rounded-[inherit] bg-black/50 px-[10px] opacity-0 backdrop-blur-[2px] transition-opacity duration-200 group-hover/cover:opacity-100 focus-within:opacity-100 ${
-                            isCoverBusy ? "opacity-100" : ""
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={openCoverPicker}
-                            disabled={isCoverBusy}
-                            className="flex cursor-pointer items-center gap-[6px] rounded-lg border border-white/20 bg-white/10 px-[10px] py-[6px] text-[12px] font-[500] text-white transition-colors hover:bg-white/20 active:scale-[0.97] disabled:opacity-60"
-                            style={{ fontFamily: "var(--font-inter), sans-serif" }}
-                          >
-                            <LuCamera size={15} />
-                            <span>{t("playlist.change_cover")}</span>
-                          </button>
-                          {customCoverUrl && (
-                            <button
-                              type="button"
-                              onClick={() => void handleResetCover()}
-                              disabled={isCoverBusy}
-                              className="flex cursor-pointer items-center gap-[6px] rounded-lg border-0 bg-transparent px-[8px] py-[4px] text-[11px] font-[400] text-white/80 transition-colors hover:text-white active:scale-[0.97] disabled:opacity-60"
-                              style={{ fontFamily: "var(--font-inter), sans-serif" }}
-                            >
-                              <LuRotateCcw size={12} />
-                              <span>{t("playlist.reset_cover")}</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+              <div className="shrink-0" data-no-window-drag>
+                <CoverBanner
+                  colorSource={
+                    isLikesMode
+                      ? likesCover
+                      : (viewData.coverUrls[0] ??
+                        (viewData.coverUrl || undefined))
+                  }
+                  artwork={
+                    <PlaylistHeroCover
+                      urls={viewData.coverUrls}
+                      title={viewData.title}
+                      likesCover={isLikesMode ? likesCover : undefined}
+                    />
                   }
                   title={
                     <h1
                       ref={titleRef}
-                      className={`${HERO_TITLE_CLASS} ${
-                        isLikesMode
-                          ? ""
-                          : "cursor-text outline-none transition-colors"
+                      className={`${BANNER_TITLE_CLASS} ${
+                        canEdit
+                          ? "cursor-text outline-none transition-colors"
+                          : ""
                       } ${isEditingTitle ? "bg-border-alpha-14 rounded-[4px] -ml-[4px] px-[4px]" : ""}`}
-                      contentEditable={isLikesMode ? false : isEditingTitle}
+                      contentEditable={canEdit && isEditingTitle}
                       suppressContentEditableWarning
                       onBlur={(e) => {
                         if (!isEditingTitle) return;
@@ -780,16 +698,32 @@ function LibraryPlaylistContent() {
                         }
                       }}
                       onClick={() => {
-                        if (!isLikesMode) setIsEditingTitle(true);
+                        if (canEdit) setIsEditingTitle(true);
                       }}
                     >
                       {viewData.title}
                     </h1>
                   }
+                  byline={
+                    isVisitor && playlistDetail ? (
+                      <PlaylistByline
+                        person={playlistDetail.author ?? playlistDetail.owner}
+                      />
+                    ) : originalAuthor ? (
+                      <PlaylistByline
+                        person={originalAuthor}
+                        prefix={t("playlist.originally_by")}
+                      />
+                    ) : undefined
+                  }
                   subtitle={
                     isLikesMode ? (
                       likesOwnerName ? (
                         <p className={HERO_SUBTITLE_CLASS}>{likesOwnerName}</p>
+                      ) : undefined
+                    ) : !canEdit ? (
+                      viewData.bio ? (
+                        <p className={HERO_SUBTITLE_CLASS}>{viewData.bio}</p>
                       ) : undefined
                     ) : viewData.bio || isEditingDescription ? (
                       <p
@@ -835,86 +769,43 @@ function LibraryPlaylistContent() {
                       <button
                         type="button"
                         onClick={() => setIsEditingDescription(true)}
-                        className="cursor-pointer border-0 bg-transparent p-0 text-left text-[13px] font-[400] text-text-tertiary transition-colors hover:text-text-primary"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-left text-body font-[400] text-text-tertiary transition-colors hover:text-text-primary"
                       >
                         {t("common.add_description")}
                       </button>
                     )
                   }
                   meta={
-                    <div className="flex items-center flex-wrap gap-[6px]">
-                      <div className={HERO_CHIP_CLASS}>
-                        <MusicLine
-                          size={13}
-                          className="text-text-secondary shrink-0"
-                        />
-                        <span>{viewData.countLabel}</span>
-                        <span
-                          className="w-[3px] h-[3px] rounded-full shrink-0 bg-text-secondary/50"
-                          aria-hidden
-                        />
-                        <span>
-                          {(() => {
-                            const totalMs =
-                              viewData.durationMs ??
-                              viewData.tracks.reduce(
-                                (acc, t) => acc + (t.durationMs || 0),
-                                0,
-                              );
-                            const totalMins = Math.floor(totalMs / 60000);
-                            if (totalMins > 60) {
-                              return `${Math.floor(totalMins / 60)} ${t("playlist.hr")} ${totalMins % 60} ${t("playlist.min")}`;
-                            }
-                            const totalSecs = Math.floor(
-                              (totalMs % 60000) / 1000,
+                    <HeroMeta
+                      items={[
+                        viewData.countLabel,
+                        (() => {
+                          const totalMs =
+                            viewData.durationMs ??
+                            viewData.tracks.reduce(
+                              (acc, t) => acc + (t.durationMs || 0),
+                              0,
                             );
-                            return `${totalMins} ${t("playlist.min")} ${totalSecs} ${t("playlist.sec")}`;
-                          })()}
-                        </span>
-                      </div>
-                      {offlineProgress && offlineProgress.phase ? (
-                        <div className={HERO_CHIP_CLASS}>
-                          <DownloadLine
-                            size={13}
-                            className={`shrink-0 ${
-                              offlineProgress.phase === "downloading"
-                                ? "text-text-secondary animate-pulse"
-                                : "text-accent-primary"
-                            }`}
-                          />
-                          <span>
-                            {offlineProgress.phase === "downloading"
-                              ? t("playlist.offline_downloading", {
-                                  done: offlineProgress.cached,
-                                  total: offlineProgress.eligible,
-                                })
-                              : offlineProgress.phase === "partial-error"
-                                ? t("playlist.offline_errors", {
-                                    errors: offlineProgress.error,
-                                  })
-                                : t("playlist.offline_done")}
-                          </span>
-                        </div>
-                      ) : null}
-                      {isLikesMode &&
-                      saveLikedEnabled &&
-                      viewData.tracks.length > 0 ? (
-                        <div className={HERO_CHIP_CLASS}>
-                          <DownloadLine
-                            size={13}
-                            className="text-text-secondary shrink-0"
-                          />
-                          <span>
-                            {t("library.saved_count", {
-                              saved: viewData.tracks.filter((track) =>
-                                isSavedTrack(track.id),
-                              ).length,
-                              total: viewData.tracks.length,
-                            })}
-                          </span>
-                        </div>
-                      ) : null}
-                    </div>
+                          const totalMins = Math.floor(totalMs / 60000);
+                          if (totalMins > 60) {
+                            return `${Math.floor(totalMins / 60)} ${t("playlist.hr")} ${totalMins % 60} ${t("playlist.min")}`;
+                          }
+                          const totalSecs = Math.floor(
+                            (totalMs % 60000) / 1000,
+                          );
+                          return `${totalMins} ${t("playlist.min")} ${totalSecs} ${t("playlist.sec")}`;
+                        })(),
+                        isLikesMode &&
+                          saveLikedEnabled &&
+                          viewData.tracks.length > 0 &&
+                          t("library.saved_count", {
+                            saved: viewData.tracks.filter((track) =>
+                              isSavedTrack(track.id),
+                            ).length,
+                            total: viewData.tracks.length,
+                          }),
+                      ]}
+                    />
                   }
                   actions={
                     <>
@@ -924,7 +815,7 @@ function LibraryPlaylistContent() {
                         disabled={currentTracks.length === 0}
                         className={`${HERO_BUTTON_CLASS} px-[22px]`}
                       >
-                        <PlayFill size={16} />
+                        <PlayIcon size={16} />
                         <span>{t("common.play_all")}</span>
                       </Button>
                       <Button
@@ -936,6 +827,21 @@ function LibraryPlaylistContent() {
                       >
                         <LuShuffle size={18} />
                       </Button>
+                      {isVisitor && (
+                        <Button
+                          variant="secondary"
+                          onClick={handleSaveOrOpen}
+                          disabled={isCopying}
+                          className={`${HERO_BUTTON_CLASS} ${HERO_GLASS_BUTTON_CLASS} px-[18px] text-text-primary`}
+                        >
+                          {savedCopy ? (
+                            <LuArrowUpRight size={16} />
+                          ) : (
+                            <LuPlus size={16} />
+                          )}
+                          <span className="truncate">{saveLabel}</span>
+                        </Button>
+                      )}
                     </>
                   }
                   trailingActions={
@@ -965,7 +871,7 @@ function LibraryPlaylistContent() {
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.5 }}
                               transition={{ duration: 0.08 }}
-                              className="flex items-center justify-center text-emerald-400 shrink-0"
+                              className="flex items-center justify-center text-accent-brand-text shrink-0"
                             >
                               <CheckLine size={16} />
                             </motion.span>
@@ -990,7 +896,17 @@ function LibraryPlaylistContent() {
                         sort={sort}
                         disabled={currentTracks.length < 2}
                       />
-                      {!isLikesMode && (
+                      {isVisitor && (
+                        <Button
+                          variant="secondary"
+                          onClick={handleShare}
+                          className={`${HERO_BUTTON_CLASS} ${HERO_GLASS_BUTTON_CLASS} !w-[52px] !p-0 text-text-primary`}
+                          title={t("common.share")}
+                        >
+                          <ShareForwardLine size={18} />
+                        </Button>
+                      )}
+                      {canEdit && (
                         <DropdownMenu
                           trigger={
                             <Button
@@ -1015,21 +931,22 @@ function LibraryPlaylistContent() {
                               onClick: () => setIsEditingDescription(true),
                             },
                             {
-                              id: "change-cover",
-                              icon: <LuImagePlus size={15} />,
-                              label: t("playlist.change_cover"),
-                              onClick: openCoverPicker,
+                              id: "visibility",
+                              icon: isPublic ? (
+                                <LuLock size={15} />
+                              ) : (
+                                <LuGlobe size={15} />
+                              ),
+                              label: t(
+                                isPublic
+                                  ? "playlist.make_private"
+                                  : "playlist.make_public",
+                              ),
+                              onClick: () => {
+                                if (decodedId)
+                                  void changeVisibility(decodedId, !isPublic);
+                              },
                             },
-                            ...(customCoverUrl
-                              ? [
-                                  {
-                                    id: "reset-cover",
-                                    icon: <LuRotateCcw size={15} />,
-                                    label: t("playlist.reset_cover"),
-                                    onClick: () => void handleResetCover(),
-                                  },
-                                ]
-                              : []),
                             {
                               id: "share",
                               icon: <ShareForwardLine size={15} />,
@@ -1060,23 +977,15 @@ function LibraryPlaylistContent() {
                 />
               </div>
 
-              <div
-                className={`grow shrink-0 mt-[20px] mx-[4px] rounded-t-[14px] bg-black/[0.03] dark:bg-white/[0.04] overflow-hidden px-[8px] pt-[8px] ${
-                  classicSurfaces ? "" : "backdrop-blur-xl"
-                }`}
-                style={{
-                  marginBottom: "calc(var(--page-inset-bottom) * -1)",
-                  paddingBottom: "calc(var(--page-inset-bottom) + 16px)",
-                }}
-              >
+              <ListPanel>
                 {currentTracks.length === 0 ? (
                   <div className="flex min-h-[50vh] flex-col items-center justify-center gap-[12px] text-center">
                     <PlaylistFill size={40} className="text-border-alpha-33" />
                     <div className="flex flex-col gap-[4px]">
-                      <p className="m-0 text-[15px] font-[500] text-text-primary">
+                      <p className="m-0 text-title font-[500] text-text-primary">
                         {t("playlist.empty_title")}
                       </p>
-                      <p className="m-0 text-[13px] text-text-tertiary">
+                      <p className="m-0 text-body text-text-tertiary">
                         {t("playlist.empty_subtitle")}
                       </p>
                     </div>
@@ -1140,7 +1049,7 @@ function LibraryPlaylistContent() {
 
                       // reordering a filtered view would be ambiguous, so it waits for the full list
                       const canReorder = Boolean(
-                        !isLikesMode &&
+                        canEdit &&
                         decodedId &&
                         track.playlistItemId &&
                         !isFiltering &&
@@ -1154,6 +1063,7 @@ function LibraryPlaylistContent() {
                           playlistId={
                             isLikesMode ? undefined : (decodedId ?? undefined)
                           }
+                          editable={canEdit}
                           playlistTitle={viewData.title}
                           playlistCoverUrl={viewData.coverUrl}
                           allTracks={sortedTracks}
@@ -1199,7 +1109,7 @@ function LibraryPlaylistContent() {
                       artistList={draggedItem.artistList}
                       coverUrl={draggedItem.coverUrl || viewData.coverUrl}
                       playlistId={
-                        isLikesMode ? undefined : (decodedId ?? undefined)
+                        canEdit ? (decodedId ?? undefined) : undefined
                       }
                       playlistItemId={draggedItem.playlistItemId}
                       playlistTitle={viewData.title}
@@ -1218,7 +1128,7 @@ function LibraryPlaylistContent() {
                     />
                   </FloatingDragCard>
                 )}
-              </div>
+              </ListPanel>
             </div>
           </div>
         )}
@@ -1237,7 +1147,8 @@ function LibraryPlaylistContent() {
             }}
           >
             <PlaylistPageSkeleton
-              cover={
+              colorSource={isLikesMode ? likesCover : preview?.coverUrls[0]}
+              artwork={
                 preview ? (
                   <PlaylistHeroCover
                     urls={preview.coverUrls}

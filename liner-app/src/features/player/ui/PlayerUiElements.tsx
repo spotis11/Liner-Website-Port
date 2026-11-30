@@ -4,32 +4,29 @@ import { cn } from "@/shared/lib";
 import { VolumePicker } from "./VolumePicker";
 import { FullscreenCoverArt } from "./FullscreenCoverArt";
 import { FullscreenTrackInfo } from "./FullscreenTrackInfo";
-import {
-  FullscreenLikeButton,
-  FullscreenAddButton,
-} from "./FullscreenTrackActions";
 import { FullscreenTimeline } from "./FullscreenTimeline";
 import { FullscreenTransportControls } from "./FullscreenTransportControls";
 import {
   BASE_COLUMN_WIDTH,
   fullscreenColumnScale,
 } from "../lib/fullscreenScale";
+import { useWindowState } from "@/features/navigation/hooks/useWindowState";
 
-/**
- * Web adaptation of upstream's electron window-state gate: the web
- * fullscreen player always fills the viewport, so the column scale tracks
- * the window size directly.
- */
 function useFullscreenColumnScale(): number {
+  const { isEdgeToEdge } = useWindowState();
   const [scale, setScale] = useState(1);
 
   useEffect(() => {
+    if (!isEdgeToEdge) {
+      setScale(1);
+      return;
+    }
     const update = () =>
       setScale(fullscreenColumnScale(window.innerWidth, window.innerHeight));
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, []);
+  }, [isEdgeToEdge]);
 
   return scale;
 }
@@ -50,8 +47,8 @@ export function PlayerUiElements({
   layout = "vertical",
 }: PlayerUiElementsProps) {
   const scale = useFullscreenColumnScale();
-  const horizontal = layout === "horizontal";
   const scaled = scale > 1;
+  const horizontal = layout === "horizontal";
   const columnWidth = Math.round(BASE_COLUMN_WIDTH * scale);
   const columnStyle = scaled ? { width: columnWidth } : undefined;
   const columnClass = cn(
@@ -99,15 +96,13 @@ export function PlayerUiElements({
           <FullscreenTransportControls />
         </div>
 
-        <div className="mt-[22px] flex w-full items-center justify-center gap-[12px]">
-          <FullscreenLikeButton />
+        <div className="mt-[22px] flex justify-center">
           <VolumePicker
-            className="min-w-0 flex-1"
+            className="w-[60%]"
             size="sm"
-            iconSize={20}
+            iconSize={22}
             iconClassName="text-white opacity-80 hover:opacity-100"
           />
-          <FullscreenAddButton />
         </div>
       </motion.div>
     </motion.div>

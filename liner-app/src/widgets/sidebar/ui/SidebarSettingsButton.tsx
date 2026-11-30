@@ -1,6 +1,7 @@
 import { sidebarNavItems } from "@/features/navigation/data/navigation";
 import { useTranslation } from "@/languages";
 import { useModalStore } from "@/features/library";
+import { Tooltip } from "@/shared/ui";
 import { cn } from "@/shared/lib";
 
 export function SidebarSettingsButton() {
@@ -12,24 +13,29 @@ export function SidebarSettingsButton() {
   if (!settingsItem) return null;
 
   const Icon = settingsItem.Icon;
-  const ariaLabel = t("common.sidebar.settings") || settingsItem.label;
+  const tooltipLabel = t("common.sidebar.settings") || settingsItem.label;
 
   return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      aria-pressed={settingsOpen}
-      title={ariaLabel}
-      onClick={toggleSettings}
-      className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-0 text-text-secondary transition-colors duration-150 hover:bg-fill hover:text-text-primary cursor-pointer active:scale-[0.96]"
-    >
-      <Icon
-        size={16}
+    <Tooltip content={tooltipLabel} side="right" sideOffset={12}>
+      <button
+        type="button"
+        aria-pressed={settingsOpen}
+        onClick={toggleSettings}
         className={cn(
-          "relative z-10",
-          settingsOpen ? "text-text-primary" : "",
+          "group relative inline-flex h-[36px] w-[44px] items-center justify-center rounded-[9px] border-0 p-0 cursor-pointer active:scale-[0.96] transition-[background-color,transform] duration-150",
+          settingsOpen
+            ? "bg-white/[0.10]"
+            : "bg-transparent hover:bg-white/[0.06]",
         )}
-      />
-    </button>
+      >
+        <Icon
+          size={26}
+          className={cn(
+            "relative z-10 text-text-primary transition-opacity duration-150 ease-out",
+            settingsOpen ? "opacity-100" : "opacity-65 group-hover:opacity-95",
+          )}
+        />
+      </button>
+    </Tooltip>
   );
 }

@@ -1,26 +1,18 @@
 import { InnertubeError, type InnertubeProfile } from "./innertubeClient";
 import { PLAYBACK_PROFILES } from "./playbackProfiles";
 import { log } from "@/shared/utils/logger";
-import { recordPlaybackFailure } from "@/shared/diagnostics/playbackDiagnostics";
 import {
   resetWebRemixSession,
   resolveWebRemixAudioStream,
 } from "./webRemixAudio";
 import { resolveWithProfile } from "./profileAudio";
-import {
-  assertStreamReachable,
-  isBotCheckRefusal,
-  isStreamRefused,
-} from "./streamProbe";
-
+import { assertStreamReachable, isStreamRefused } from "./streamProbe";
 import type { ResolvedAudioStream } from "./innertubeAudioFormats";
 
 export type { ResolvedAudioStream } from "./innertubeAudioFormats";
 
 export {
-  ANDROID_MUSIC_PROFILE,
   ANDROID_VR_PROFILE,
-  IOS_PROFILE,
   PLAYBACK_PROFILES,
   TV_PROFILE,
   VISIONOS_PROFILE,
@@ -68,14 +60,13 @@ async function resolveViaWebRemix(
         options.signal,
       );
       webRemixFailures = 0;
-      return stream;
+      return { ...stream, clientName: stream.clientName ?? "WEB_REMIX" };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       resetWebRemixSession();
       const message = error instanceof Error ? error.message : String(error);
       lastWebRemixError = message;
       failures.push(`WEB_REMIX: ${message}`);
-      recordPlaybackFailure("webremix", message, videoId);
       log(
         "yellow",
         "playback",
@@ -134,14 +125,13 @@ export async function resolveDirectAudioStream(
     try {
       const stream = await resolveWithProfile(videoId, profile, options);
       lastWorkingProfile = profile;
-      return stream;
+      return { ...stream, clientName: stream.clientName ?? profile.clientName };
     } catch (error) {
       if (options.signal?.aborted) throw error;
-      if (isStreamRefused(error) || isBotCheckRefusal(error)) profilesRefused += 1;
-      const message = error instanceof Error ? error.message : String(error);
-      failures.push(`${profile.clientName}: ${message}`);
-      recordPlaybackFailure("profile", `${profile.clientName}: ${message}`, videoId);
-
+      if (isStreamRefused(error)) profilesRefused += 1;
+      failures.push(
+        `${profile.clientName}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
   if (profilesTried > 0 && profilesRefused === profilesTried)

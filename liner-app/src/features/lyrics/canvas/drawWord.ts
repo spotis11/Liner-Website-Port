@@ -8,113 +8,117 @@ export interface TokenPaint {
   base: number;
   remPx: number;
   dpr: number;
-  /* lyric style theme (Settings → Lyrics); all optional for tests/defaults */
-  activeColor?: string | null;
-  activeGradient?: [string, string];
-  glowColor?: string;
-  glowScale?: number;
-  constantGlowRem?: number;
-  glitch?: boolean;
+}
+
+const SCRATCH_PAD_X = 16;
+const SCRATCH_PAD_TOP = 48;
+const SCRATCH_PAD_BOTTOM = 24;
+
+let scratchCanvas: HTMLCanvasElement | null = null;
+let scratchCtx: CanvasRenderingContext2D | null = null;
+
+function acquireScratch(
+  pixelWidth: number,
+  pixelHeight: number,
+): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (!scratchCanvas) {
+    scratchCanvas = document.createElement("canvas");
+    scratchCtx = scratchCanvas.getContext("2d");
+  }
+  if (!scratchCtx) return null;
+  if (scratchCanvas.width < pixelWidth) scratchCanvas.width = pixelWidth;
+  if (scratchCanvas.height < pixelHeight) scratchCanvas.height = pixelHeight;
+  return scratchCtx;
 }
 
 export function white(alpha: number): string {
   return `rgba(255, 255, 255, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
 }
 
-const HEX_RGB = /^#([0-9a-f]{6})$/i;
-const RGB_ALPHA = /^(rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+)(\s*,\s*([\d.]+))?\s*\)$/i;
-
-/**
- * Re-write a CSS color's alpha channel — #rrggbb and rgb()/rgba() only, which
- * covers every color the lyric themes ship. Unparseable colors pass through
- * unchanged (their alpha then comes from the literal itself).
- */
-export function withAlpha(color: string, alpha: number): string {
-  const a = Math.max(0, Math.min(1, alpha));
-  const hex = HEX_RGB.exec(color);
-  if (hex) {
-    const value = parseInt(hex[1], 16);
-    const r = (value >> 16) & 255;
-    const g = (value >> 8) & 255;
-    const b = value & 255;
-    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
-  }
-  const rgb = RGB_ALPHA.exec(color);
-  if (rgb) return `${rgb[1]}, ${a.toFixed(3)})`;
-  return color;
-}
-
 function highlightStyle(
-  paint: TokenPaint,
-  placed: PlacedToken,
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tokenWidth: number,
+  rtl: boolean,
   highlight: TokenHighlight,
 ): string | CanvasGradient {
-  const color = paint.activeColor || null;
-  const gradientColors = paint.activeGradient;
-  if (!color && !gradientColors && highlight.solid >= 1)
-    return white(highlight.opacity);
-  const width = Math.max(1, placed.width);
-  const start = paint.rtl ? placed.x + width : placed.x;
-  const end = paint.rtl ? placed.x : placed.x + width;
-  const y = paint.top + placed.baseline;
-  const gradient = paint.ctx.createLinearGradient(start, y, end, y);
+  if (highlight.solid >= 1) return white(highlight.opacity);
+  const width = Math.max(1, tokenWidth);
+  const start = rtl ? x + width : x;
+  const end = rtl ? x : x + width;
+  const gradient = ctx.createLinearGradient(start, y, end, y);
   const solid = highlight.solid;
   const clear = highlight.clear + 1 / width;
   const alphaAt = (offset: number) =>
     highlight.opacity *
     Math.max(0, Math.min(1, (clear - offset) / Math.max(1e-6, clear - solid)));
-  const at = (offset: number) => {
-    if (gradientColors) {
-      // gradient runs stop-to-stop across the word; the sweep still
-      // controls visibility through per-stop alpha
-      const t = Math.max(0, Math.min(1, offset));
-      const mixed = mixColor(gradientColors[0], gradientColors[1], t);
-      return withAlpha(mixed, alphaAt(offset));
-    }
-    if (color) return withAlpha(color, alphaAt(offset));
-    return white(alphaAt(offset));
-  };
-  gradient.addColorStop(0, at(0));
-  if (solid > 0 && solid < 1) gradient.addColorStop(solid, at(solid));
-  if (clear > 0 && clear < 1) gradient.addColorStop(clear, withAlpha(gradientColors?.[1] ?? color ?? "#ffffff", 0));
-  gradient.addColorStop(1, at(1));
+  gradient.addColorStop(0, white(alphaAt(0)));
+  if (solid > 0 && solid < 1)
+    gradient.addColorStop(solid, white(alphaAt(solid)));
+  if (clear > 0 && clear < 1) gradient.addColorStop(clear, white(0));
+  gradient.addColorStop(1, white(alphaAt(1)));
   return gradient;
 }
 
-/** per-channel 8-bit mix of two #rrggbb colors (falls back to the first) */
-function mixColor(a: string, b: string, t: number): string {
-  const pa = HEX_RGB.exec(a);
-  const pb = HEX_RGB.exec(b);
-  if (!pa || !pb) return a;
-  const va = parseInt(pa[1], 16);
-  const vb = parseInt(pb[1], 16);
-  const mix = (shift: number) => {
-    const ca = (va >> shift) & 255;
-    const cb = (vb >> shift) & 255;
-    return Math.round(ca + (cb - ca) * t);
-  };
-  const r = mix(16);
-  const g = mix(8);
-  const bl = mix(0);
-  return `#${((r << 16) | (g << 8) | bl).toString(16).padStart(6, "0")}`;
-}
-
-/** red/cyan fringe copies behind the sung text (Glitch) */
-function drawGlitch(
+/**
+ * Draws a gradient-swept token to an offscreen scratch canvas first, then blits
+ * it with shadowBlur. Drawing fillText directly with both a CanvasGradient
+ * fillStyle and shadowBlur causes Skia/Chromium to mask the shadow by the
+ * gradient alpha, slicing the glow vertically at the sweep edge.
+ */
+function drawGradientGlow(
   paint: TokenPaint,
   placed: PlacedToken,
+  highlight: TokenHighlight,
   y: number,
-  text: string,
-) {
-  const { ctx } = paint;
-  const offset = Math.max(1, paint.remPx * 0.06) * paint.dpr;
+  blur: number,
+): boolean {
+  const { ctx, dpr, rtl } = paint;
+  const dx = Math.floor((placed.x - SCRATCH_PAD_X) * dpr) / dpr;
+  const dy = Math.round((y - SCRATCH_PAD_TOP) * dpr) / dpr;
+  const localX = placed.x - dx;
+  const localY = y - dy;
+  const cssWidth = localX + Math.max(1, placed.width) + SCRATCH_PAD_X;
+  const cssHeight = localY + SCRATCH_PAD_BOTTOM;
+  const pixelWidth = Math.max(1, Math.ceil(cssWidth * dpr));
+  const pixelHeight = Math.max(1, Math.ceil(cssHeight * dpr));
+  const sctx = acquireScratch(pixelWidth, pixelHeight);
+  if (!sctx || !scratchCanvas) return false;
+
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sctx.clearRect(0, 0, pixelWidth / dpr, pixelHeight / dpr);
+  sctx.font = ctx.font;
+  sctx.direction = ctx.direction;
+  sctx.textAlign = "left";
+  sctx.textBaseline = "alphabetic";
+  sctx.fillStyle = highlightStyle(
+    sctx,
+    localX,
+    localY,
+    placed.width,
+    rtl,
+    highlight,
+  );
+  sctx.fillText(placed.token.text, localX, localY);
+
   ctx.save();
-  ctx.globalAlpha = 0.75;
-  ctx.fillStyle = "rgba(64, 220, 255, 0.9)";
-  ctx.fillText(text, placed.x - offset, y);
-  ctx.fillStyle = "rgba(255, 64, 96, 0.9)";
-  ctx.fillText(text, placed.x + offset, y + offset * 0.5);
+  ctx.shadowColor = white(1);
+  ctx.shadowBlur = blur;
+  ctx.drawImage(
+    scratchCanvas,
+    0,
+    0,
+    pixelWidth,
+    pixelHeight,
+    dx,
+    dy,
+    pixelWidth / dpr,
+    pixelHeight / dpr,
+  );
   ctx.restore();
+  return true;
 }
 
 export function drawToken(
@@ -129,19 +133,36 @@ export function drawToken(
   ctx.fillText(text, placed.x, y);
   if (!highlight || highlight.opacity <= 0) return;
   if (highlight.clear <= 0) return;
-  const glowScale = paint.glowScale ?? 1;
-  const constantGlow = (paint.constantGlowRem ?? 0) * paint.remPx * paint.dpr;
-  const sweepGlow = highlight.glowRem * glowScale * paint.remPx * paint.dpr;
-  if (paint.glitch) drawGlitch(paint, placed, y, text);
-  ctx.fillStyle = highlightStyle(paint, placed, highlight);
-  if (sweepGlow > 0 || constantGlow > 0) {
+  if (highlight.glowRem > 0) {
+    const blur = highlight.glowRem * paint.remPx * paint.dpr;
+    if (
+      highlight.solid < 1 &&
+      drawGradientGlow(paint, placed, highlight, y, blur)
+    ) {
+      return;
+    }
     ctx.save();
-    ctx.shadowColor =
-      paint.glowColor ?? paint.activeColor ?? paint.activeGradient?.[0] ?? white(1);
-    ctx.shadowBlur = sweepGlow + constantGlow;
+    ctx.fillStyle = highlightStyle(
+      ctx,
+      placed.x,
+      y,
+      placed.width,
+      paint.rtl,
+      highlight,
+    );
+    ctx.shadowColor = white(1);
+    ctx.shadowBlur = blur;
     ctx.fillText(text, placed.x, y);
     ctx.restore();
     return;
   }
+  ctx.fillStyle = highlightStyle(
+    ctx,
+    placed.x,
+    y,
+    placed.width,
+    paint.rtl,
+    highlight,
+  );
   ctx.fillText(text, placed.x, y);
 }

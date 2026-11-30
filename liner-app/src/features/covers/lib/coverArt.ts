@@ -1,6 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { prepareCoverFallback } from "./coverSigner";
-import { rewriteForWeb } from "@/shared/lib/webProxy";
 
 type CoverStatus = "loading" | "loaded" | "error";
 
@@ -210,9 +209,7 @@ function decodeLoadedCover(key: string, entry: CoverEntry): Promise<void> {
     img.onerror = () => finish(false);
   });
   decoding.set(key, promise);
-  // load through the same-origin proxy when the host needs it (gstatic etc.)
-  // so the element stays untainted for canvas color extraction
-  img.src = rewriteForWeb(src);
+  img.src = src;
   return promise;
 }
 
@@ -279,7 +276,7 @@ export function preloadCoverArt(url: string | undefined): Promise<void> {
 
   entry = { status: "loading", promise };
   storeEntry(key, entry);
-  img.src = rewriteForWeb(key);
+  img.src = key;
   return promise;
 }
 
@@ -304,11 +301,7 @@ export function useCoverReady(url: string | undefined): boolean {
 
 function effectiveCoverSrc(url: string | undefined): string | undefined {
   if (!url) return undefined;
-  // un-preloaded covers must still render through the same-origin proxy —
-  // a raw cross-origin src with crossOrigin="anonymous" is CORS-blocked
-  // (www.gstatic.com serves no Access-Control-Allow-Origin) and the image
-  // never paints
-  return entries.get(resolveKey(url))?.effectiveUrl ?? rewriteForWeb(url);
+  return entries.get(resolveKey(url))?.effectiveUrl ?? url;
 }
 
 export function useCoverSrc(url: string | undefined): string | undefined {

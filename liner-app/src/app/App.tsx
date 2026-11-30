@@ -8,48 +8,50 @@ import {
   WindowAnimationContainer,
 } from "@/shared/ui";
 import { useWindowDrag } from "@/shared/hooks";
-import { useAppIconSync } from "@/features/player";
+import { useEffect } from "react";
+import { useAppIconSync, useHiddenStore } from "@/features/player";
 import { I18nProvider } from "@/languages";
-import { AuthLock } from "@/features/auth";
-import { BanGate } from "@/features/moderation";
-import { MaintenanceGate } from "@/features/maintenance";
-import { ShowcaseSync } from "@/features/showcase";
-import { WelcomeGate } from "@/features/welcome";
+import { AuthLock, useAuthStore } from "@/features/auth";
 import { CoverSwRegistrar } from "@/features/covers";
-import { usePresenceSync } from "@/shared/presence";
+import { useRealtimeSync } from "@/shared/realtime";
+import { NotificationToastBridge } from "@/features/notifications";
 import { useTouchBarSync } from "@/features/touchbar";
 import { useOverlaySync } from "@/features/overlay";
-import { useDiscordSync } from "@/features/discord";
+import { useDiscordLinkWarmup, useDiscordSync } from "@/features/discord";
 import { useAiTranslatePrefetch } from "@/features/lyrics";
 import { AppRoutes } from "./routes";
 import DeeplinkHandler from "./DeeplinkHandler";
-import { LikeBurstOverlay } from "@/features/player/ui/LikeBurst";
 import EnvironmentWarning from "./EnvironmentWarning";
 import { ConnectionIssueModal } from "@/features/connectivity";
-import { useThemeCustomizationSync, useAppearanceSync } from "@/features/settings";
-import { useLiquidGlassSync } from "@/features/liquid-glass";
-// globals.css moved to main.tsx (static entry import): from inside this
-// dynamically imported chunk vite emitted it as a preload-only dep whose
-// <link> was never injected, leaving the page without the base theme css.
+import { HumanCheckNotice } from "@/features/human-check";
+import { useThemeCustomizationSync } from "@/features/settings";
+import "./globals.css";
 
 function AppIconSync() {
   useAppIconSync();
   return null;
 }
 
-function PresenceSync() {
-  usePresenceSync();
+function HiddenSync() {
+  const userId = useAuthStore((state) =>
+    state.status === "authenticated" ? (state.user?.id ?? null) : null,
+  );
+  useEffect(() => {
+    void useHiddenStore
+      .getState()
+      .sync(userId)
+      .catch(() => undefined);
+  }, [userId]);
+  return null;
+}
+
+function RealtimeSync() {
+  useRealtimeSync();
   return null;
 }
 
 function ThemeSync() {
   useThemeCustomizationSync();
-  return null;
-}
-
-function AppearanceSync() {
-  useAppearanceSync();
-
   return null;
 }
 
@@ -65,16 +67,13 @@ function OverlaySync() {
 
 function DiscordSync() {
   useDiscordSync();
+  useDiscordLinkWarmup();
   return null;
 }
 
+// website port: starts AI-translation requests the moment lyrics arrive
 function AiTranslatePrefetch() {
   useAiTranslatePrefetch();
-  return null;
-}
-
-function LiquidGlassSync() {
-  useLiquidGlassSync();
   return null;
 }
 
@@ -86,16 +85,14 @@ export default function App() {
       <CoverSwRegistrar />
       <ThemeProvider
         attribute="data-theme"
-        defaultTheme="dark"
+        defaultTheme="system"
         enableSystem={true}
         disableTransitionOnChange
       >
         <GlobalTooltip />
         <ThemeSync />
-        <AppearanceSync />
-        <LiquidGlassSync />
         <AppIconSync />
-        <PresenceSync />
+        <HiddenSync />
         <TouchBarSync />
         <OverlaySync />
         <DiscordSync />
@@ -103,19 +100,14 @@ export default function App() {
         <AppleEmojiProvider>
           <I18nProvider>
             <ToastProvider>
+              <RealtimeSync />
+              <NotificationToastBridge />
               <RootErrorBoundary>
                 <WindowAnimationContainer>
-                  {/* Mochy like burst: one full-screen canvas for the whole
-                      app, so hearts fly from any like button (mini player,
-                      fullscreen track info, queue rows) while it is on screen */}
-                  <LikeBurstOverlay />
                   <DeeplinkHandler />
                   <EnvironmentWarning />
                   <ConnectionIssueModal />
-                  <BanGate />
-                  <MaintenanceGate />
-                  <ShowcaseSync />
-                  <WelcomeGate />
+                  <HumanCheckNotice />
                   <AuthLock>
                     <AppRoutes />
                   </AuthLock>

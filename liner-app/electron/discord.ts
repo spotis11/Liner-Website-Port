@@ -3,7 +3,13 @@ import {
   StatusDisplayType,
   type SetActivity,
 } from "@xhayper/discord-rpc";
-import { ipcMain } from "electron";
+import { handleTrusted, onTrusted } from "./ipc-guard.js";
+import { IS_STAGING } from "./channel.js";
+
+const SHARE_BASE_URL =
+  IS_STAGING || process.env.VITE_API_URL?.includes("staging.tryliner.fun")
+    ? "https://staging.tryliner.fun/link"
+    : "https://link.tryliner.fun";
 
 const ARRPC_USERNAME = "arrpc";
 
@@ -101,21 +107,21 @@ export class DiscordRpcManager {
   }
 
   private registerIpcHandlers(): void {
-    ipcMain.on(
+    onTrusted(
       "discord:update-state",
       (_event, payload: DiscordRpcStatePayload) => {
         this.updateState(payload);
       },
     );
 
-    ipcMain.on(
+    onTrusted(
       "discord:update-settings",
       (_event, patch: Partial<DiscordRpcSettings>) => {
         this.updateSettings(patch);
       },
     );
 
-    ipcMain.handle("discord:get-status", () => {
+    handleTrusted("discord:get-status", () => {
       const user = this.client?.user;
       if (user?.username === ARRPC_USERNAME) {
         return { connected: this.isConnected, viaArrpc: true };
@@ -420,7 +426,7 @@ export class DiscordRpcManager {
       if (this.settings.showButton && track.id) {
         buttons.push({
           label: "Listen on Liner",
-          url: `https://link.tryliner.fun/track?id=${encodeURIComponent(track.id)}`,
+          url: `${SHARE_BASE_URL}/track?id=${encodeURIComponent(track.id)}`,
         });
       }
 

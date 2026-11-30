@@ -1,17 +1,14 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { HeartFill, HeartLine, More2Fill, RepeatFill } from "@mingcute/react";
-import { launchLikeBurst } from "./LikeBurst";
+import { memo, useEffect, useRef, useState } from "react";
+import { More2Fill, RepeatFill } from "@mingcute/react";
 import DropdownMenu from "@/shared/ui/DropdownMenu";
 import type { DropdownMenuItem } from "@/shared/ui/DropdownMenu";
 import { useTranslation } from "@/languages";
 import { ArtistLink } from "@/features/artist";
 import HighlightedText from "@/shared/ui/HighlightedText";
 import ExplicitBadge from "@/shared/ui/ExplicitBadge";
+import SourceBadge from "@/shared/ui/SourceBadge";
 import CoverImage from "@/features/covers/ui/CoverImage";
 import { isCoverReady } from "@/features/covers/lib/coverArt";
-import { hoverPreview } from "../engine/hoverPreview";
-import { usePlayerStore } from "../store/playerStore";
-import type { PlayableTrack } from "../engine/playbackStream";
 import type { TrackArtist } from "@/shared/types";
 
 export interface SongCardProps {
@@ -27,8 +24,8 @@ export interface SongCardProps {
   onDoubleClick?: () => void;
   duration?: string;
   releaseDate?: string;
-  dateAdded?: string;
-  albumName?: string;
+  /** replaces the artists of the second line (artist pages: featured artists and plays) */
+  subtitle?: React.ReactNode;
   explicit?: boolean;
   imageShape?: "square" | "circle";
   trackNumber?: number;
@@ -47,12 +44,7 @@ export interface SongCardProps {
   highlight?: string;
   hideArtists?: boolean;
   trailingAction?: React.ReactNode;
-  /** when set, hovering the row plays a short preview of this track */
-  previewTrack?: PlayableTrack | null;
-  /** renders a heart state indicator before the duration (red fill = liked) */
-  liked?: boolean;
-  /** clicking the heart indicator toggles the like state */
-  onToggleLike?: () => void;
+  showSource?: boolean;
 }
 
 function SongCard({
@@ -68,6 +60,7 @@ function SongCard({
   onDoubleClick,
   duration,
   releaseDate,
+  subtitle,
   explicit = false,
   imageShape = "square",
   trackNumber,
@@ -84,51 +77,11 @@ function SongCard({
   highlight,
   hideArtists = false,
   trailingAction,
-  previewTrack,
-  liked,
-  onToggleLike,
+  showSource = false,
 }: SongCardProps) {
   const { t } = useTranslation();
   const [imageLoaded, setImageLoaded] = useState(() => isCoverReady(coverUrl));
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // evi-style playing row: this exact track playing right now swaps its
-  // duration for the three animated EQ bars
-  const playingRow = usePlayerStore(
-    (s) => s.status === "playing" && !!id && s.currentTrack?.id === id,
-  );
-
-  const previewKey = previewTrack?.id ?? null;
-
-  useEffect(() => {
-    return () => {
-      if (previewKey) hoverPreview.hoverEnd(previewKey);
-    };
-  }, [previewKey]);
-
-  const handleMouseEnter = useCallback(() => {
-    if (!previewTrack) return;
-    hoverPreview.hoverStart(previewTrack);
-  }, [previewTrack]);
-
-  const handleMouseLeave = useCallback(() => {
-    if (!previewTrack) return;
-    hoverPreview.hoverEnd(previewTrack.id);
-  }, [previewTrack]);
-
-  const handleToggleLikeClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      if (!onToggleLike) return;
-      // keep the row itself from reacting (play / preview / drag)
-      e.stopPropagation();
-      e.preventDefault();
-      // Mochy-style like burst on like (not unlike): the heart leaves this
-      // row heart's box, thumps red at the centre and dives back into it.
-      if (!liked) launchLikeBurst(e.currentTarget);
-      onToggleLike();
-    },
-    [onToggleLike, liked],
-  );
 
   useEffect(() => {
     setImageLoaded(isCoverReady(coverUrl));
@@ -139,8 +92,8 @@ function SongCard({
     : hideArtists
       ? "h-[36px] w-[48px]"
       : "h-[48px] w-[48px]";
-  const titleSizeClass = compact ? "text-[14px]" : "text-[16px]";
-  const artistSizeClass = compact ? "text-[12px]" : "text-[15px]";
+  const titleSizeClass = compact ? "text-label" : "text-[16px]";
+  const artistSizeClass = compact ? "text-caption" : "text-title";
   const gapClass = compact ? "gap-[12px]" : "gap-[16px]";
   const paddingClass = compact
     ? "p-[6px]"
@@ -179,12 +132,10 @@ function SongCard({
 
   return (
     <div
-      className={`group w-full flex items-center justify-between rounded-md ${paddingClass} outline-none transition-colors duration-150 ease-out ${
+      className={`group w-full flex items-center justify-between rounded-control ${paddingClass} outline-none transition-colors duration-150 ease-out ${
         className ?? ""
       } ${onPlay ? "cursor-pointer" : ""} ${onPlay && !className?.includes("hover:bg-") ? "hover:bg-border-alpha-14" : ""}`}
       onClick={handleClick}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
       onPointerDown={(e) => {
         if (clickTimerRef.current) {
           clearTimeout(clickTimerRef.current);
@@ -227,7 +178,7 @@ function SongCard({
         ) : (
           <div
             className={`relative ${imageSizeClass} shrink-0 overflow-hidden bg-bg-panel flex items-center justify-center ${
-              imageShape === "circle" ? "rounded-full" : "rounded-md"
+              imageShape === "circle" ? "rounded-full" : "rounded-control"
             }`}
           >
             {icon ? (
@@ -268,9 +219,10 @@ function SongCard({
                 title
               )}
             </h3>
+            {showSource && <SourceBadge trackId={id} />}
             {repostedBy && (
               <div
-                className="flex items-center gap-[4px] text-text-tertiary text-[13px]"
+                className="flex items-center gap-[4px] text-text-tertiary text-body"
                 title={t("common.reposted_by", { name: repostedBy })}
               >
                 <RepeatFill size={14} />
@@ -288,7 +240,11 @@ function SongCard({
               {explicit && (
                 <ExplicitBadge size="md" className="mr-[6px] shrink-0" />
               )}
-              {artistsClickable ? (
+              {subtitle ? (
+                <span className="flex min-w-0 items-center truncate">
+                  {subtitle}
+                </span>
+              ) : artistsClickable ? (
                 <ArtistLink
                   name={artists}
                   artistId={artistId}
@@ -305,25 +261,9 @@ function SongCard({
       </div>
 
       <div className="flex items-center shrink-0 ml-[16px] gap-[16px]">
-        {onToggleLike && (
-          <button
-            type="button"
-            aria-label={liked ? t("common.unlike") : t("common.like")}
-            title={liked ? t("common.unlike") : t("common.like")}
-            data-prevent-drag
-            onClick={handleToggleLikeClick}
-            className={`shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0 transition-all duration-200 active:scale-[0.9] ${
-              liked
-                ? "flex items-center justify-center text-red-500"
-                : "flex items-center justify-center text-text-secondary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-primary focus-visible:opacity-100"
-            }`}
-          >
-            {liked ? <HeartFill size={17} /> : <HeartLine size={17} />}
-          </button>
-        )}
         {releaseDate && (
           <span
-            className="text-[14px] text-text-tertiary"
+            className="text-label text-text-tertiary"
             style={{
               fontWeight: 400,
             }}
@@ -331,23 +271,15 @@ function SongCard({
             {releaseDate}
           </span>
         )}
-        {playingRow ? (
-          <span className="eq-bars text-text-tertiary" aria-label="Playing">
-            <span />
-            <span />
-            <span />
+        {duration && (
+          <span
+            className="text-label text-text-tertiary"
+            style={{
+              fontWeight: 400,
+            }}
+          >
+            {duration}
           </span>
-        ) : (
-          duration && (
-            <span
-              className="text-[14px] text-text-tertiary"
-              style={{
-                fontWeight: 400,
-              }}
-            >
-              {duration}
-            </span>
-          )
         )}
         {menuItems && menuItems.length > 0 && (
           <DropdownMenu
@@ -355,9 +287,9 @@ function SongCard({
               <button
                 type="button"
                 aria-label={t("common.more_options")}
-                className="rounded-md bg-transparent border-0 p-0 text-text-primary transition-all duration-200 active:scale-[0.96] flex items-center justify-center cursor-pointer"
+                className="flex cursor-pointer items-center justify-center rounded-control border-0 bg-transparent p-0 text-text-tertiary transition-colors duration-150 ease-out hover:text-text-primary active:scale-[0.96]"
               >
-                <More2Fill size={22} />
+                <More2Fill size={20} />
               </button>
             }
             items={menuItems}

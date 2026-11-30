@@ -10,6 +10,7 @@ export function AboutTab({ searchQuery }: { searchQuery?: string }) {
   const { t } = useTranslation();
   const {
     appVersion,
+    bundleInfo,
     checkingUpdate,
     lastCheckedTime,
     handleCheckUpdates,
@@ -52,14 +53,15 @@ export function AboutTab({ searchQuery }: { searchQuery?: string }) {
         </div>
         <span className="inline-flex h-[34px] items-center gap-[8px] rounded-full bg-fill-hover px-[14px] text-label font-[600] text-text-primary select-none">
           <span className="size-[8px] rounded-full bg-emerald-400" />v
-          {appVersion}
+          {bundleInfo?.bundleVersion || appVersion}
         </span>
       </div>
 
       <div className="relative mt-auto flex flex-col items-start gap-[10px] pt-[40px]">
         <span className="text-body text-text-secondary select-none">
-          {`Client v${appVersion} (website port by JayJoice)`}
-
+          {bundleInfo?.isOta
+            ? `Client ${bundleInfo.bundleVersion}${bundleInfo.sha256 ? ` (${bundleInfo.sha256.slice(0, 7)})` : ""} · Core ${appVersion}`
+            : `Client ${appVersion} (native)`}
           {lastCheckedTime ? ` · ${lastCheckedTime}` : ""}
         </span>
         <button

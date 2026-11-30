@@ -1,5 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { api, getAuthSession, toClientTrack } from "@/shared/api";
+import {
+  api,
+  getAuthSession,
+  toClientTrack,
+  toContractTrack,
+} from "@/shared/api";
+import { usePlayerStore } from "@/features/player/store/playerStore";
+import { notifyLibraryChanged } from "./usePlaylists";
 import type { Track } from "@/shared/types";
 
 type LikedData = { tracks: Track[]; total: number };
@@ -9,41 +16,19 @@ let loaded = false;
 let fetchedFromServer = false;
 let loadFailed = false;
 let request: Promise<void> | null = null;
+let reloadQueued = false;
 const listeners = new Set<() => void>();
 let view = { data: cache, isLoading: true, error: false };
 
 const optimisticOverrides = new Map<string, boolean>();
-
-// --- durable liked-library cache (client half of account recovery) ---------
-// Persisted after every successful server load so a wiped production
-// database can be rebuilt from the browser (see authStore repushLikedLibrary).
-const LIKED_CACHE_KEY = "liner_liked_cache_v1";
-const LIKED_CACHE_MAX = 1000;
-
-function persistLikedCache(tracks: Track[]): void {
-  try {
-    localStorage.setItem(
-      LIKED_CACHE_KEY,
-      JSON.stringify(tracks.slice(0, LIKED_CACHE_MAX)),
-    );
-  } catch {
-    // storage full/disabled — recovery then simply has nothing to re-push
-  }
-}
-
-/** The last server-verified liked library this browser saw (oldest last). */
-export function readLikedCache(): Track[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(LIKED_CACHE_KEY) ?? "null");
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (t): t is Track => !!t && typeof t === "object" && typeof (t as Track).id === "string" && typeof (t as Track).title === "string",
-    );
-  } catch {
-    return [];
-  }
-}
+const desiredLikes = new Map<string, boolean>();
+const syncingLikes = new Set<string>();
+const likeWaiters = new Map<
+  string,
+  Array<{ resolve: () => void; reject: (error: unknown) => void }>
+>();
+const likeSettledEpoch = new Map<string, number>();
+let likeEpoch = 0;
 
 function buildView(isLoading: boolean): {
   data: LikedData;
@@ -92,7 +77,10 @@ function snapshot() {
 const SERVER_SNAPSHOT = { data: EMPTY, isLoading: true, error: false };
 
 function load(force = false): Promise<void> {
-  if (request) return request;
+  if (request) {
+    if (force) reloadQueued = true;
+    return request;
+  }
   const session = getAuthSession();
   if (!session?.accessToken) {
     cache = EMPTY;
@@ -105,70 +93,131 @@ function load(force = false): Promise<void> {
 
   if (!loaded) emit(true);
 
+  const startEpoch = likeEpoch;
+  const owner = session.user?.id ?? null;
   request = (async () => {
     const tracks: Track[] = [];
-    const seen = new Set<string>();
     let cursor: string | undefined;
-    let retriedCursor = false;
     do {
-      let page: Awaited<ReturnType<typeof api.listLikedTracks>>;
-      try {
-        page = await api.listLikedTracks(100, cursor);
-      } catch (error) {
-        // one flaky page must not throw away an entire library: retry the
-        // same cursor once before surfacing the failure
-        if (!retriedCursor) {
-          retriedCursor = true;
-          await new Promise((resolve) => setTimeout(resolve, 400));
-          continue;
-        }
-        throw error;
-      }
-      retriedCursor = false;
-      for (const { track, likedAt } of page.items) {
-        // items whose snapshot the server could not hydrate arrive with a
-        // null/empty track — rendering them would produce blank rows that
-        // all share the React key "" and collapse into one (the "I have 74
-        // songs and most of them are not there" bug). Skip + count them.
-        if (!track?.id) continue;
-        if (seen.has(track.id)) continue;
-        seen.add(track.id);
-        tracks.push({
+      const page = await api.listLikedTracks(100, cursor);
+      tracks.push(
+        ...page.items.map(({ track, likedAt }) => ({
           ...toClientTrack(track),
           addedAt: likedAt,
-        });
-      }
+        })),
+      );
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
+    if ((getAuthSession()?.user?.id ?? null) !== owner) return;
     cache = { tracks, total: tracks.length };
     loaded = true;
     fetchedFromServer = true;
     loadFailed = false;
-    optimisticOverrides.clear();
-    persistLikedCache(tracks);
+    dropConfirmedOverrides(startEpoch);
   })()
     .catch(() => {
-      if (!fetchedFromServer) {
-        // offline / server down: serve the last server-verified snapshot
-        // from localStorage so liked songs still open after a refresh
-        const saved = readLikedCache();
-        if (saved.length > 0) {
-          cache = { tracks: saved, total: saved.length };
-          loaded = true;
-          loadFailed = false;
-        } else {
-          loadFailed = true;
-        }
-      } else {
-        loaded = fetchedFromServer;
-        loadFailed = true;
-      }
+      if ((getAuthSession()?.user?.id ?? null) !== owner) return;
+      if (!fetchedFromServer) cache = EMPTY;
+      loaded = fetchedFromServer;
+      loadFailed = true;
     })
     .finally(() => {
       request = null;
       emit(false);
+      if (reloadQueued) {
+        reloadQueued = false;
+        void load(true);
+      }
     });
   return request;
+}
+
+function dropConfirmedOverrides(startEpoch: number) {
+  for (const id of optimisticOverrides.keys()) {
+    if (syncingLikes.has(id)) continue;
+    if ((likeSettledEpoch.get(id) ?? 0) > startEpoch) continue;
+    optimisticOverrides.delete(id);
+    likeSettledEpoch.delete(id);
+  }
+}
+
+export function isTrackLikedNow(trackId: string): boolean {
+  const override = optimisticOverrides.get(trackId);
+  if (override !== undefined) return override;
+  return cache.tracks.some((t) => t.id === trackId);
+}
+
+function settleLikeWaiters(trackId: string, error?: unknown) {
+  const waiters = likeWaiters.get(trackId) ?? [];
+  likeWaiters.delete(trackId);
+  for (const waiter of waiters) {
+    if (error === undefined) waiter.resolve();
+    else waiter.reject(error);
+  }
+}
+
+function findKnownTrack(trackId: string): Track | undefined {
+  const player = usePlayerStore.getState();
+  if (player.currentTrack?.id === trackId) return player.currentTrack;
+  const fromQueue = player.queue.find((item) => item.id === trackId);
+  if (fromQueue) return fromQueue;
+  return cache.tracks.find((item) => item.id === trackId);
+}
+
+async function syncTrackLike(trackId: string, confirmed: boolean) {
+  syncingLikes.add(trackId);
+  let serverLiked = confirmed;
+  let sent = false;
+  let failure: unknown;
+  try {
+    for (;;) {
+      const wanted = desiredLikes.get(trackId);
+      if (wanted === undefined || wanted === serverLiked) break;
+      sent = true;
+      if (wanted) {
+        const known = findKnownTrack(trackId);
+        await api.likeTrack(
+          trackId,
+          known ? toContractTrack(known) : undefined,
+        );
+      } else {
+        await api.unlikeTrack(trackId);
+      }
+      serverLiked = wanted;
+    }
+  } catch (error) {
+    failure = error ?? new Error("like sync failed");
+  }
+  desiredLikes.delete(trackId);
+  syncingLikes.delete(trackId);
+  likeEpoch += 1;
+  likeSettledEpoch.set(trackId, likeEpoch);
+  optimisticOverrides.set(trackId, serverLiked);
+  emit(false);
+  settleLikeWaiters(trackId, failure);
+  if (sent) notifyLibraryChanged();
+}
+
+export function setTrackLiked(trackId: string, liked: boolean): Promise<void> {
+  const settled = new Promise<void>((resolve, reject) => {
+    const waiters = likeWaiters.get(trackId) ?? [];
+    waiters.push({ resolve, reject });
+    likeWaiters.set(trackId, waiters);
+  });
+  const confirmed = isTrackLikedNow(trackId);
+  desiredLikes.set(trackId, liked);
+  optimisticOverrides.set(trackId, liked);
+  emit(false);
+  if (!syncingLikes.has(trackId)) void syncTrackLike(trackId, confirmed);
+  return settled;
+}
+
+export function toggleTrackLike(trackId: string): {
+  liked: boolean;
+  settled: Promise<void>;
+} {
+  const liked = !isTrackLikedNow(trackId);
+  return { liked, settled: setTrackLiked(trackId, liked) };
 }
 
 export function reloadLikedTracks(): Promise<void> {
@@ -205,6 +254,7 @@ if (typeof window !== "undefined") {
       loaded = false;
       fetchedFromServer = false;
       optimisticOverrides.clear();
+      likeSettledEpoch.clear();
       emit(false);
     } else {
       void load(true);

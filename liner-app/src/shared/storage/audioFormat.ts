@@ -31,5 +31,4 @@ function isMpegAudioFrame(head: Uint8Array): boolean {
     bitrate !== 0x0f &&
     sampleRate !== 0x03
   );
-
 }

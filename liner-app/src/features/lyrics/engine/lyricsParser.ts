@@ -176,11 +176,10 @@ export function parseRawLyrics(
   try {
     const richsyncLyrics = tryParseRichsync(trimmed);
     const mxmSubtitles = richsyncLyrics ? null : tryParseMxmSubtitles(trimmed);
-    const detectedLyrics =
+    const detectedLyrics: Lyric[] =
       richsyncLyrics ??
       mxmSubtitles ??
       detectParser(trimmed).parse(trimmed, songDurationMs);
-    // plain TTML without timing still deserves lyrics — fall back to untimed lines
     const braccatoLyrics: Lyric[] =
       detectedLyrics && detectedLyrics.length > 0
         ? detectedLyrics

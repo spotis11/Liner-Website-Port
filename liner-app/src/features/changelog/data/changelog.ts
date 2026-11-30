@@ -19,6 +19,33 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.0",
+    date: "2026-11-30",
+    title: "The official Liner 2.2.0 release is now the whole site",
+    entries: [
+      {
+        type: "changed",
+        text: "The entire app was rebuilt on the official Liner 2.2.0 desktop release — the same screens, layout, profile pages, friends and notifications as the real client. The old fan-built interface was retired.",
+      },
+      {
+        type: "added",
+        text: "Account switcher: Settings → Account can now save up to 10 accounts in this browser and switch between them instantly — nobody gets signed out, every account keeps its access.",
+      },
+      {
+        type: "added",
+        text: "The login screen is now exactly the official 2.2.0 one, with Continue with Discord and Continue as Guest built into it.",
+      },
+      {
+        type: "added",
+        text: "Everything you asked to keep stayed: AI Translate for lyrics with its on/off toggle in the player, the lyrics on/off button, this changelog, Discord sign-in, guest mode and your profile.",
+      },
+      {
+        type: "changed",
+        text: "The 12 lyric style themes were removed together with the old UI — lyrics now render in the official 2.2.0 style. Your sessions, likes and playlists carry over unchanged.",
+      },
+    ],
+  },
+  {
     version: "1.35.0",
     date: "2026-11-25",
     title: "The New UI is the whole site — every feature stays",

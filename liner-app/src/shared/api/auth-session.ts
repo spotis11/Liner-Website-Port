@@ -1,10 +1,30 @@
 import type { AuthTokens, AuthUser } from "../contracts";
 import { signApiRequest, syncServerTime } from "./requestSigner";
 import { rememberRecovery } from "./recovery";
+import { normalizeWebsiteUser } from "./websiteUser";
 
 export type { AuthTokens, AuthUser };
 
+/**
+ * Website sessions (Discord OAuth / guest / local email accounts) are minted
+ * by this port's own backend: `at_`/`rt_` tokens that rotate against
+ * /api/auth/refresh and retire against /api/auth/logout — no desktop HMAC
+ * signature. Upstream Liner sessions keep the signed /v1 flow byte-for-byte.
+ */
+export type WebAuthTokens = AuthTokens & {
+  recoveryToken?: string;
+  expiresAt?: number | string;
+};
+
+function isWebsiteSession(s: AuthTokens | null): boolean {
+  return (
+    !!s &&
+    (s.refreshToken.startsWith("rt_") || s.accessToken.startsWith("at_"))
+  );
+}
+
 import { getApiBaseUrl } from "./baseUrl";
+import { buildRoute } from "./route";
 
 const STORAGE_KEY = "liner_auth_session";
 const DEAD_REFRESH_CODES = new Set([
@@ -21,7 +41,6 @@ let session: AuthTokens | null = null;
 let loadedFromMain = false;
 let unsubscribeMain: (() => void) | null = null;
 let refreshPromise: Promise<AuthTokens | null> | null = null;
-
 /**
  * In-memory age tracking for sessions whose expiry metadata is missing.
  * When accessTokenExpiresAt is absent/unparseable the proactive refresh in
@@ -66,7 +85,6 @@ function adopt(next: AuthTokens | null): void {
     session?.refreshToken !== next?.refreshToken ||
     session?.accessToken !== next?.accessToken;
   session = next;
-  sessionSetAtMs = next ? Date.now() : null;
   if (changed) emit();
 }
 
@@ -103,11 +121,9 @@ export function getAuthSession(): AuthTokens | null {
   const bridge = mainBridge();
   if (bridge) {
     if (!loadedFromMain) session = loadFromMain(bridge);
-    if (session) sessionSetAtMs = Date.now();
     return session;
   }
   session = readLocal();
-  if (session) sessionSetAtMs = Date.now();
   return session;
 }
 
@@ -143,16 +159,13 @@ export function setAuthSession(next: AuthTokens | null): void {
   emit();
 }
 
-export function getAccessToken(): string | null {
-  return getAuthSession()?.accessToken ?? null;
-}
-
 /**
  * Returns the timestamp in milliseconds when the access token expires,
  * or null if unknown.
  */
 export function getSessionExpiryMs(s: AuthTokens | null): number | null {
   if (!s) return null;
+  const web = s as WebAuthTokens;
   if (s.accessTokenExpiresAt) {
     const t =
       typeof s.accessTokenExpiresAt === "number"
@@ -163,13 +176,13 @@ export function getSessionExpiryMs(s: AuthTokens | null): number | null {
       return t < 10_000_000_000 ? t * 1000 : t;
     }
   }
-  if (s.expiresAt) {
+  if (web.expiresAt) {
     const t =
-      typeof s.expiresAt === "number"
-        ? s.expiresAt < 10_000_000_000
-          ? s.expiresAt * 1000
-          : s.expiresAt
-        : new Date(s.expiresAt).getTime();
+      typeof web.expiresAt === "number"
+        ? web.expiresAt < 10_000_000_000
+          ? web.expiresAt * 1000
+          : web.expiresAt
+        : new Date(web.expiresAt).getTime();
     if (!isNaN(t) && t > 0) return t;
   }
   return null;
@@ -191,17 +204,7 @@ export async function getValidAccessToken(): Promise<string | null> {
   if (!current?.accessToken) return null;
 
   const expiresAtMs = getSessionExpiryMs(current);
-  // If token expiry is known and expires in less than 2 minutes (120s), proactively refresh
-  if (expiresAtMs !== null && expiresAtMs - Date.now() < 120_000) {
-    const refreshed = await refreshAuthSession();
-    if (refreshed?.accessToken) return refreshed.accessToken;
-    // If refresh failed (e.g. transient network glitch), but token is still within validity window,
-    // fallback to current token rather than failing immediately
-    if (expiresAtMs > Date.now()) return current.accessToken;
-    return null;
-  }
-
-  // Expiry metadata missing (older sessions, upstream responses without
+  // Expiry metadata missing (older sessions, backend responses without
   // accessTokenExpiresAt): proactively refresh once the in-memory session
   // ages out, so long-lived tabs never keep sending a stale token.
   if (
@@ -213,6 +216,15 @@ export async function getValidAccessToken(): Promise<string | null> {
     // a failed refresh must not break the caller — the current token is the
     // best we have (one-shot callers retry on 401)
     return refreshed?.accessToken ?? current.accessToken;
+  }
+  // If token expiry is known and expires in less than 2 minutes (120s), proactively refresh
+  if (expiresAtMs !== null && expiresAtMs - Date.now() < 120_000) {
+    const refreshed = await refreshAuthSession();
+    if (refreshed?.accessToken) return refreshed.accessToken;
+    // If refresh failed (e.g. transient network glitch), but token is still within validity window,
+    // fallback to current token rather than failing immediately
+    if (expiresAtMs > Date.now()) return current.accessToken;
+    return null;
   }
 
   return current.accessToken;
@@ -275,7 +287,7 @@ async function refreshHere(current: AuthTokens): Promise<AuthTokens | null> {
 
     if (response.ok) {
       const next = (await response.json().catch(() => null)) as
-        | (AuthTokens & Record<string, unknown>)
+        | (WebAuthTokens & Record<string, unknown>)
         | null;
       // A 200 body without a usable access token is NOT a refresh (error-shaped
       // payloads, proxy interference). Keep the session — the caller decides.
@@ -285,13 +297,18 @@ async function refreshHere(current: AuthTokens): Promise<AuthTokens | null> {
       }
       // Merge field-by-field so a null/undefined value in the response can
       // never wipe good metadata we already hold (e.g. accessTokenExpiresAt).
-      const merged: AuthTokens = { ...current };
+      const merged: WebAuthTokens = { ...current };
       for (const [key, value] of Object.entries(next)) {
         if (value === undefined || value === null) continue;
         (merged as unknown as Record<string, unknown>)[key] = value;
       }
       merged.user = next.user || current.user;
-      // If upstream did not say when the new token expires (or the metadata
+      // website sessions get the port's historical user shape back from
+      // /api/auth/refresh — normalize before it reaches the UI
+      if (isWebsiteSession(current)) {
+        merged.user = normalizeWebsiteUser(merged.user);
+      }
+      // If the backend did not say when the new token expires (or the metadata
       // we kept is already stale), assume a conservative 5 minutes so
       // proactive refresh keeps working instead of silently never firing.
       const mergedExpiry = getSessionExpiryMs(merged);
@@ -335,22 +352,26 @@ async function postRefresh(refreshToken: string): Promise<Response> {
   if (refreshToken.startsWith("rt_") || getAuthSession()?.accessToken?.startsWith("at_")) {
     return fetch(`${getApiBaseUrl()}/api/auth/refresh`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body,
     });
   }
-  // upstream refresh, relayed same-origin with the desktop HMAC signature
-  // (signature covers the upstream path; the relay forwards it byte-for-byte)
-  const signedHeaders = await signApiRequest("POST", "/v1/auth/refresh", body);
-  const response = await fetch(`${getApiBaseUrl()}/v1/auth/refresh`, {
-    method: "POST",
+  const route = buildRoute("POST /v1/auth/refresh", {
+    body: { refreshToken },
+  });
+  const signedHeaders = await signApiRequest(
+    route.method,
+    route.path,
+    route.body,
+  );
+  const response = await fetch(`${getApiBaseUrl()}${route.path}`, {
+    credentials: "include",
+    method: route.method,
     headers: {
       "Content-Type": "application/json",
       ...signedHeaders,
     },
-    body,
+    body: route.body,
   });
   const dateHeader = response.headers?.get?.("date");
   if (dateHeader) {
@@ -388,7 +409,7 @@ export async function clearAuthSession(): Promise<void> {
   setAuthSession(null);
   if (!current?.refreshToken) return;
   const body = JSON.stringify({ refreshToken: current.refreshToken });
-  if (current.refreshToken.startsWith("rt_") || current.accessToken?.startsWith("at_")) {
+  if (isWebsiteSession(current)) {
     // website session — retire it on this port's own backend
     await fetch(`${getApiBaseUrl()}/api/auth/logout`, {
       method: "POST",
@@ -400,16 +421,23 @@ export async function clearAuthSession(): Promise<void> {
     }).catch(() => undefined);
     return;
   }
-  // upstream logout, relayed same-origin (desktop parity, signed like refresh)
-  const signedHeaders = await signApiRequest("POST", "/v1/auth/logout", body);
-  const response = await fetch(`${getApiBaseUrl()}/v1/auth/logout`, {
-    method: "POST",
+  const route = buildRoute("POST /v1/auth/logout", {
+    body: { refreshToken: current.refreshToken },
+  });
+  const signedHeaders = await signApiRequest(
+    route.method,
+    route.path,
+    route.body,
+  );
+  const response = await fetch(`${getApiBaseUrl()}${route.path}`, {
+    credentials: "include",
+    method: route.method,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${current.accessToken}`,
       ...signedHeaders,
     },
-    body,
+    body: route.body,
   }).catch(() => undefined);
   if (response?.headers) {
     const logoutDate = response.headers?.get?.("date");

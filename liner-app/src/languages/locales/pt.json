@@ -51,8 +51,7 @@
       "home": "Início",
       "search": "Pesquisa",
       "library": "Biblioteca",
-      "settings": "Configurações",
-      "profile": "Perfil"
+      "settings": "Configurações"
     },
     "minimize": "Minimizar",
     "exitFullscreen": "Sair da tela cheia",
@@ -199,7 +198,17 @@
     "songs_other": "{count} músicas",
     "songs_plural": "{count} músicas",
     "env_warning": "O app deve rodar dentro do Electron — deeplinks, verificações offline e compartilhamento precisam da ponte do desktop.",
-    "env_skip": "Pular"
+    "env_skip": "Pular",
+    "dont_recommend_song": "Não recomendar",
+    "dont_recommend_artist": "Não recomendar este artista",
+    "recommend_artist_again": "Recomendar este artista de novo",
+    "hidden_artist": "Não vamos mais recomendar este artista",
+    "recommend_song_again": "Recomendar de novo",
+    "hidden_song": "Não vamos mais recomendar esta música",
+    "hidden_hint": "O rádio, a Minha Onda e seus mixes vão pular isso a partir de agora",
+    "recommended_again": "De volta às suas recomendações",
+    "hide_failed": "Não foi possível atualizar suas recomendações",
+    "users": "Usuários"
   },
   "home": {
     "speedDial": "Acesso rápido",
@@ -217,7 +226,27 @@
     "popularArtists": "Artistas em alta",
     "popularPlaylists": "Playlists populares",
     "dailyMixes": "Mixes diários",
-    "dailyMixesSubtitle": "Playlists novas e atualizadas em torno dos seus artistas e gêneros favoritos"
+    "dailyMixesSubtitle": "Playlists novas e atualizadas em torno dos seus artistas e gêneros favoritos",
+    "myWave": "Minha Onda",
+    "myWaveSubtitle": "No clima do seu momento",
+    "myWaveUnavailable": "Minha Onda precisa de um pouco mais de escuta",
+    "myWaveTune": "Ajustar Minha Onda",
+    "myWaveTuneHint": "Escolha o que toca. Ela continua se adaptando enquanto você ouve.",
+    "myWaveStyles": "Seus estilos",
+    "myWaveEverything": "Tudo",
+    "myWaveEverythingHint": "Acompanha seu clima",
+    "myWaveStyleShare": "{percent}% do que você ouve",
+    "myWaveStyleCaption": "{artist} · {percent}%",
+    "myWaveStylesEmpty": "Seus estilos aparecem depois de ouvir um pouco mais",
+    "myWaveStylesFailed": "Não foi possível carregar seus estilos",
+    "myWaveDiscovery": "Descoberta",
+    "myWaveFamiliar": "Conhecido",
+    "myWaveBalanced": "Equilibrado",
+    "myWaveFresh": "Novo",
+    "myWaveFamiliarHint": "Principalmente faixas que você já ama",
+    "myWaveBalancedHint": "Sua mistura de sempre entre favoritas e novidades",
+    "myWaveFreshHint": "Principalmente faixas que você ainda não ouviu",
+    "myWavePlay": "Tocar"
   },
   "library": {
     "title": "Biblioteca",
@@ -323,6 +352,16 @@
     "select_language": "Selecionar idioma",
     "show_password": "Mostrar senha",
     "hide_password": "Ocultar senha",
+    "forgot_password": "Esqueceu a senha?",
+    "reset_title": "Redefina sua senha",
+    "reset_subtitle": "Digite o email da sua conta e enviaremos um link para escolher uma nova senha.",
+    "btn_send_link": "Enviar link",
+    "btn_sending_link": "Enviando…",
+    "reset_sent_title": "Confira seu email",
+    "reset_sent_subtitle": "Se existir uma conta com este email, enviamos um link. Confira sua caixa de entrada, ele expira em {minutes} minutos.",
+    "btn_back_to_sign_in": "Voltar para entrar",
+    "reset_sent_card_title": "O e-mail está a caminho",
+    "reset_sent_card_hint": "Não chegou? Verifique a pasta de spam ou tente novamente em alguns minutos.",
     "errors": {
       "email_invalid": "Informe um endereço de e-mail válido.",
       "password_min_8": "A senha deve conter pelo menos 8 caracteres.",
@@ -356,16 +395,7 @@
       "login_successful": "Login bem-sucedido",
       "account_created": "Conta criada!",
       "logged_in": "Conectado!"
-    },
-    "btn_guest": "Continue as guest",
-    "guest_hint": "No email or password needed — a private guest account is created on this site and kept for next time.",
-    "btn_discord": "Continuar com Discord",
-    "discord_hint": "Um toque com sua conta Discord — sua conta do site é criada ou vinculada automaticamente.",
-    "discord_signing_in": "Entrando com Discord…",
-    "discord_error_title": "Falha ao entrar com Discord",
-    "discord_error": "Algo deu errado ao falar com o Discord. Tente novamente.",
-    "discord_error_denied": "Entrar com Discord foi cancelado.",
-    "discord_back_to_login": "Voltar para o login"
+    }
   },
   "player": {
     "mute": "Silenciar",
@@ -409,6 +439,7 @@
     "offset_hint": "Negativo adianta a letra, positivo atrasa",
     "track_unavailable": "«{title}» está indisponível, pulando...",
     "track_unavailable_title": "Faixa indisponível",
+    "not_out_yet": "Ainda não lançada",
     "playback_stopped_too_many_errors": "Reprodução interrompida — muitas faixas falharam ao carregar.",
     "youtube_refused_title": "O YouTube está recusando esta conexão",
     "youtube_refused_description": "O áudio do YouTube está bloqueado nesta rede. Desative sua VPN ou proxy, ou tente outra conexão.",
@@ -429,37 +460,32 @@
     "reverb": "Reverb",
     "reverb_hint": "Espaço atmosférico e profundidade ambiente",
     "reverb_amount": "Reverb",
-    "beta_visuals": {
-      "label": "Aviso",
-      "ambient_title": "Ambient está em beta",
-      "ambient_body": "Esta faixa tem um fundo animado próprio. Ainda está em beta e pode pesar em aparelhos mais fracos: se o player travar, escolha um modo mais leve.",
-      "settings_title": "Qualidade visual",
-      "settings_body": "Escolha o quanto o player em tela cheia se anima. Modos leves economizam bateria e rodam mais suave em aparelhos mais fracos.",
-      "modes": {
-        "full": {
-          "name": "Todos os efeitos",
-          "hint": "Tudo ligado, com bordas da letra desfocadas"
-        },
-        "balanced": {
-          "name": "Equilibrado",
-          "hint": "Fundos animados, sem desfoque na letra"
-        },
-        "lite": {
-          "name": "Leve",
-          "hint": "Capa parada, letra simples"
-        }
-      }
-    },
-    "close_miniplayer": "Fechar miniplayer",
-    "equalizer": "Equalizador",
-    "miniplayer": "Miniplayer",
-    "song": "Música",
-    "video": "Vídeo",
-    "video_unavailable": "Vídeo indisponível",
-    "watch_on_youtube": "Assistir no YouTube",
-    "equalizer_hint": "Modele o som banda a banda"
+    "report_lyrics": {
+      "title": "Reportar letra",
+      "wrong_song": "Música errada",
+      "wrong_song_hint": "Esta letra é de outra música",
+      "wrong_words": "Palavras erradas",
+      "wrong_words_hint": "Algumas palavras estão erradas ou faltam",
+      "out_of_sync": "Fora de sincronia",
+      "out_of_sync_hint": "A letra está adiantada ou atrasada",
+      "note": "Adicionar detalhe (opcional)",
+      "send": "Enviar",
+      "sent": "Obrigado, os moderadores vão verificar a letra",
+      "error": "Não foi possível enviar. Tenta novamente.",
+      "limit": "Demasiados reports. Tenta mais tarde."
+    }
   },
   "playlist": {
+    "open_copy": "Abrir sua cópia",
+    "originally_by": "Originalmente de",
+    "saved_to_library": "Salva na sua biblioteca",
+    "save_failed": "Não foi possível salvar a playlist",
+    "make_public": "Tornar pública",
+    "make_private": "Tornar privada",
+    "made_public": "A playlist agora é pública",
+    "made_private": "A playlist agora é privada",
+    "visibility_failed": "Não foi possível alterar a visibilidade da playlist",
+    "share_private": "Torne a playlist pública para compartilhá-la",
     "playlist": "Playlist",
     "liked_songs": "Curtidas",
     "untitled_playlist": "Playlist sem título",
@@ -476,13 +502,7 @@
     "sec": "s",
     "empty_title": "Esta playlist está vazia",
     "empty_subtitle": "Pesquise músicas para adicionar",
-    "likes_empty": "Nenhuma música curtida ainda",
-    "change_cover": "Alterar capa",
-    "cover_failed": "Não foi possível atualizar a capa",
-    "cover_invalid": "Esse arquivo não é uma imagem",
-    "cover_reset": "Capa restaurada para automática",
-    "cover_updated": "Capa personalizada atualizada",
-    "reset_cover": "Restaurar capa automática"
+    "likes_empty": "Nenhuma música curtida ainda"
   },
   "search": {
     "placeholder": "Pesquise faixas, artistas, álbuns...",
@@ -506,9 +526,7 @@
       "interface": "Interface",
       "integrations": "Integrações",
       "application": "Aplicativo",
-      "help": "Ajuda",
-      "account": "Conta",
-      "website": "Site"
+      "help": "Ajuda"
     },
     "docs": "Documentação",
     "support": "Suporte",
@@ -524,9 +542,7 @@
       "shortcuts": "Atalhos",
       "overlay": "Overlay",
       "discord": "Discord RPC",
-      "privacy": "Privacidade",
-      "announcement": "Anúncio",
-      "customization": "Personalização"
+      "privacy": "Privacidade"
     },
     "playback": {
       "description": "Comportamento da fila, ações de clique e saída de áudio."
@@ -781,6 +797,10 @@
       "dark": "Escuro",
       "system": "Sistema"
     },
+    "accent": {
+      "title": "Cor de destaque",
+      "description": "Botões, controles deslizantes e destaques."
+    },
     "branding": {
       "title": "Marca",
       "description": "Escolha a cor de destaque da logo.",
@@ -862,19 +882,7 @@
         "description": "Apareça nos rankings de maiores ouvintes de artistas e nas classificações globais."
       },
       "badge_public": "Público",
-      "badge_private": "Privado",
-      "avatar_change": "Carregar foto",
-      "avatar_failed": "Não foi possível processar esta imagem. Tente outra.",
-      "avatar_invalid": "Escolha uma imagem PNG, JPEG, WebP ou GIF.",
-      "avatar_remove": "Remover foto",
-      "avatar_removed": "Foto de perfil removida",
-      "avatar_too_large": "A imagem é demasiado grande. Escolha uma com menos de 10 MB.",
-      "avatar_updated": "Foto de perfil atualizada",
-      "change_password": "Alterar palavra-passe",
-      "contact_support": "Contactar o suporte",
-      "description": "Atualize o seu perfil público, o avatar e as preferências de privacidade.",
-      "password_note": "As contas Liner são geridas pelo serviço Liner, que ainda não oferece alteração de palavra-passe na app. Contacte o suporte se precisar de a alterar.",
-      "security_section": "Segurança"
+      "badge_private": "Privado"
     },
     "about": {
       "liner": "Liner",
@@ -910,122 +918,23 @@
       "report_issue_desc": "Envie relatórios de bugs, sugestões de recursos ou feedback no GitHub.",
       "special_thanks": "Agradecimentos especiais",
       "special_thanks_desc": "@braccato/core, @kawarp/react, Solar Icons e MingCute Icons.",
-      "license_notice": "Distribuído sob a Licença Liner Source-Available e Não Comercial.",
-      "support": "Suporte"
+      "license_notice": "Distribuído sob a Licença Liner Source-Available e Não Comercial."
     },
     "connection": {
       "open_folder": "Abrir local salvo"
     },
-    "announcement": {
-      "description": "Envie uma mensagem para todos no site.",
-      "section_title": "Anúncio global",
-      "section_subtitle": "Apenas na versão web — todos que estiverem no site verão seu anúncio em até 10 segundos. Ele desaparece após 1 minuto.",
-      "message_label": "Mensagem",
-      "message_placeholder": "o site será atualizado em breve com correções de bugs, etc.\naté logo, liners!",
-      "send": "Enviar anúncio",
-      "sending": "Enviando…",
-      "shortcut_hint": "Dica: pressione Ctrl+Enter para enviar.",
-      "confirm_title": "Anúncio enviado",
-      "confirm_body": "A mensagem será enviada globalmente em até 10 segundos.",
-      "okay": "Ok",
-      "error_empty": "Escreva uma mensagem primeiro.",
-      "error_unauthorized": "Sua sessão expirou — entre novamente e tente de novo.",
-      "error_forbidden": "Apenas JayJoice pode enviar anúncios.",
-      "error_rate_limited": "Calma! Espere alguns segundos entre anúncios.",
-      "error_generic": "Não foi possível enviar o anúncio. Tente novamente."
-    },
-    "cover_glow": {
-      "title": "Brilho da capa",
-      "description": "Brilho desfocado da capa atrás das páginas. Desative para um fundo simples.",
-      "disabled_for_wallpaper": "Desativado enquanto houver um papel de parede personalizado."
-    },
-    "cross_tab_miniplayer": {
-      "title": "Miniplayer",
-      "description": "Abre um mini player ao mudar para outra aba e fecha-o assim que você voltar."
-    },
-    "customization": {
-      "description": "Papel de parede da janela, transparência e efeitos de desfoque nos blocos.",
-      "apply_to_overlay": "Aplicar ao mini player flutuante",
-      "apply_to_overlay_desc": "Renderiza o plano de fundo personalizado e o estilo de vidro no mini player flutuante.",
-      "dark_theme_only": "A personalização está disponível apenas no tema escuro",
-      "wallpaper_title": "Papel de parede da janela",
-      "wallpaper_description": "Defina uma imagem ou GIF animado como plano de fundo completo da janela.",
-      "upload_title": "Selecione uma imagem ou GIF animado",
-      "upload_hint": "PNG, JPEG, GIF, WebP (até 30MB)",
-      "change_button": "Alterar",
-      "remove_button": "Remover",
-      "wallpaper_blur": "Desfoque do papel de parede",
-      "wallpaper_dim": "Escurecimento do papel de parede",
-      "blocks_title": "Vidro nos blocos da interface",
-      "blocks_description": "Ajuste transparência, desfoque de fundo e escurecimento de cada área da interface.",
-      "block_sidebar": "Barra lateral",
-      "block_content": "Área de conteúdo",
-      "block_miniplayer": "Mini player",
-      "opacity": "Opacidade (transparência)",
-      "opacity_desc": "Nível de opacidade do plano de fundo (mín. 25%)",
-      "blur": "Desfoque de fundo",
-      "blur_desc": "Intensidade do desfoque tipo vidro fosco",
-      "dim": "Escurecimento",
-      "dim_desc": "Camada escura para melhorar a leitura",
-      "apply_all": "Para todos",
-      "apply_all_title": "Aplicar configurações a todos os blocos",
-      "applied_to_all": "Configurações aplicadas a todos os blocos",
-      "reset_block": "Redefinir",
-      "block_reset": "Configurações do bloco redefinidas",
-      "reset_all": "Redefinir toda a personalização",
-      "reset_all_desc": "Restaura a aparência padrão e remove a imagem de fundo e os efeitos de vidro dos blocos.",
-      "all_reset": "Toda a personalização redefinida",
-      "applied": "Papel de parede aplicado",
-      "removed": "Papel de parede removido",
-      "invalid_file_type": "Selecione um arquivo de imagem ou GIF",
-      "file_too_large": "O tamanho do arquivo deve ser menor que 30 MB",
-      "read_error": "Falha ao ler o arquivo de imagem"
-    },
-    "hover_preview": {
-      "title": "Pré-visualizar músicas ao passar o mouse",
-      "description": "Passe o mouse sobre uma música para ouvir uma prévia curta. Toca apenas quando nada mais está sendo reproduzido."
-    },
-    "playback_diagnostics": {
-      "title": "Diagnóstico de reprodução",
-      "description": "Tentativas e falhas de reprodução recentes. Copie esta lista ao relatar uma música que não toca.",
-      "empty": "Nada registrado ainda.",
-      "copy": "Copiar",
-      "clear": "Limpar"
-    },
-    "soundcloud_fallback": {
-      "title": "Encontrar a música no SoundCloud",
-      "description": "Se uma música não puder ser reproduzida, a mesma música é procurada no SoundCloud e essa versão é reproduzida."
-    },
-    "user_finder": {
-      "account_created": "Conta criada",
-      "ban_status": "Status do ban",
-      "banned": "Banido ({type}) — {reason}",
-      "description": "Procure qualquer conta Liner neste site: perfil, última visita e o que ouviu. Só você pode usar isto.",
-      "email": "E-mail",
-      "error_forbidden": "O localizador de usuários está disponível apenas para o dono do site.",
-      "error_generic": "A busca falhou — tente novamente.",
-      "error_unauthorized": "Sua sessão expirou — entre novamente e tente de novo.",
-      "error_username": "Digite um nome de usuário Liner válido (a-z, 0-9, _, 3-30 caracteres).",
-      "find": "Localizar",
-      "last_ip": "Último endereço de rede",
-      "last_seen": "Visto por último no site",
-      "no_songs": "Nenhuma reprodução registrada para esta conta neste site ainda.",
-      "not_found": "Nada conhecido sobre @{username} ainda — a conta nunca entrou neste site.",
-      "recent_songs": "Músicas tocadas recentemente neste site",
-      "search_placeholder": "Digite um nome de usuário (ex.: liner)",
-      "searching": "Buscando…",
-      "title": "Localizador de usuários",
-      "unknown": "Desconhecido",
-      "followers": "Seguidores",
-      "follow_stats": "{followers} seguidores · {following} seguindo",
-      "source_live": "Ao vivo do Liner",
-      "source_cache": "Do cache do site"
-    },
-    "appearance": {
-      "liquid_glass_title": "Vidro líquido",
-      "liquid_glass_description": "Vidro real com refração na barra do player e na fila — a página atrás se curva através do painel. Em dispositivos antigos, usa um desfoque fosco."
-    },
-    "moderation": {}
+    "hidden": {
+      "title": "Ocultos das recomendações",
+      "description": "Músicas e artistas que você pediu para não recomendar",
+      "manage": "Gerenciar",
+      "dialog_description": "O rádio, a Minha Onda e seus mixes deixam isso de fora. Você ainda pode buscar e tocar normalmente.",
+      "empty": "Nada oculto. Clique com o botão direito numa música e escolha Não recomendar.",
+      "song": "Música",
+      "artist": "Artista",
+      "restore": "Restaurar",
+      "count_one": "{count} música oculta",
+      "count_other": "{count} músicas ocultas"
+    }
   },
   "toast": {
     "playlist_created": "Playlist criada",
@@ -1087,7 +996,8 @@
     "status_finalizing": "Criando playlist…",
     "status_finalizing_sub": "Salvando faixas na biblioteca",
     "status_completed": "Playlist importada",
-    "status_completed_sub": "{count} faixas adicionadas",
+    "status_completed_sub": "{count} de {total} faixas importadas",
+    "error_no_matches": "Não foi possível encontrar estas faixas no YouTube Music",
     "status_completed_sub_empty": "A playlist está pronta para tocar",
     "status_failed": "Falha na importação",
     "status_failed_sub": "Algo deu errado",
@@ -1120,7 +1030,12 @@
     "stat_playing": "Ouvindo",
     "listening_to": "Ouvindo",
     "settings": "Configurações",
-    "sign_out": "Sair"
+    "sign_out": "Sair",
+    "now_playing_title": "Tocando agora",
+    "now_playing_idle": "Nada tocando",
+    "now_playing_offline": "Offline",
+    "now_playing_connecting": "Conectando…",
+    "listen_along": "Ouvir junto"
   },
   "connectivity": {
     "wall_title": "Falha na conexão",
@@ -1151,7 +1066,31 @@
     "check_trace": "Rastreamento de rota",
     "check_platform": "Plataforma",
     "check_main": "Verificações do desktop",
-    "support": "Contatar o suporte"
+    "support": "Contatar o suporte",
+    "issue_isp_blocked_all_title": "Connection blocked by your provider",
+    "issue_isp_blocked_all_desc": "Your internet is working, but your network is blocking access to Liner servers (Cloudflare) and YouTube. Enable a VPN or proxy to use Liner, or open a ticket in Discord if you need help.",
+    "issue_youtube_blocked_title": "YouTube is blocked on your network",
+    "issue_youtube_blocked_desc": "Liner servers are reachable, so your library and cached tracks work, but tracks streamed from YouTube cannot play because your provider blocks YouTube. Enable a VPN or proxy to restore playback.",
+    "issue_api_degraded_title": "Temporary service disruptions",
+    "issue_api_degraded_desc": "We are currently experiencing issues on our side. Some parts of the app (such as likes or library sync) may be temporarily unavailable. Follow our Telegram or Discord for updates.",
+    "issue_api_outage_title": "Liner servers are temporarily unavailable",
+    "issue_api_outage_desc": "We are experiencing an outage on our side and are working to restore service. Please follow our Telegram channel or Discord server for news.",
+    "issue_offline_desc": "Check your internet connection. Tracks already cached or saved on this device can still be played from your Library.",
+    "outage_local_playback_hint": "Library and likes are temporarily unavailable, but search and playback still work locally.",
+    "degraded_toast_title": "Service disruptions",
+    "degraded_toast_desc": "Some features may be temporarily unavailable on our side.",
+    "degraded_toast_action": "Details",
+    "open_discord_ticket": "Open ticket in Discord",
+    "news_telegram": "Telegram channel",
+    "news_discord": "Discord server",
+    "dismiss": "Close",
+    "badge_degraded": "Partial service disruption — click for details",
+    "badge_outage": "Liner servers unavailable — click for details",
+    "badge_isp_blocked": "Connection blocked by provider — click for details",
+    "badge_youtube_blocked": "YouTube blocked on your network — click for details",
+    "badge_offline": "No internet connection — click for details",
+    "playback_blocked_toast_title": "Can't stream right now",
+    "playback_blocked_toast_desc": "Only cached or saved tracks can play while the connection is blocked."
   },
   "updater": {
     "modal_title": "Nova atualização disponível",
@@ -1180,9 +1119,9 @@
     "duration": "Por duração",
     "popularity": "Por popularidade"
   },
-  "announcement": {
-    "title_prefix": "Anúncio de",
-    "expires_note": "esta mensagem vai desaparecer em 1 minuto",
-    "okay": "Ok"
+  "now_playing": {
+    "online": "Online",
+    "by": "{artist}",
+    "paused": "Pausado"
   }
 }

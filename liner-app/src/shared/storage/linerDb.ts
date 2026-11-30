@@ -1,5 +1,4 @@
 import type { Track, TrackArtist } from "@/shared/types";
-import type { LocalTrackRecord } from "@/shared/media/local";
 import type {
   LyricsCandidate,
   LyricsSyncLevel,
@@ -31,8 +30,6 @@ export interface CachedAudioRecord {
   byteSize: number;
   savedAt: number;
   lastPlayedAt?: number;
-  /** user-requested offline download — never evicted by the LRU cache limit */
-  pinnedAt?: number;
 }
 
 export type CachedAudioEntry = Pick<
@@ -50,6 +47,8 @@ export interface CachedLyricsRecord {
   rawFormat: string;
   candidate: LyricsCandidate;
   providers?: Record<string, LyricsCandidate>;
+  /** the server's ETag of the text, to revalidate it with If-None-Match */
+  etag?: string;
   lastCheckedAt: number;
   updatedAt: number;
   userLocked?: boolean;
@@ -63,12 +62,7 @@ export interface CachedArtistRecord {
 }
 
 const DB_NAME = "liner_db_v1";
-// v5 adds "on this device" stores: user-imported audio files + their metadata.
-// v6 (2026-11-15): clears the lyrics store so cached lrclib degrade entries
-// written before the relay's v1.26 Polaris-Mono-for-local-ids fix stop
-// shadowing the new word-level stream (the localStorage lyrics cache is
-// bumped v2→v3 in parallel; both layers are purged together).
-const DB_VERSION = 6;
+const DB_VERSION = 4;
 
 const MEM_AUDIO_LIMIT = 3;
 // the memory maps only sit in front of indexeddb: cap them so a long session doesn't keep every record it saw
@@ -161,13 +155,6 @@ class LinerDb {
           try {
             request.transaction?.objectStore("lyrics").clear();
           } catch {}
-        } else if (event.oldVersion < 6) {
-          // v6: clear stale lrclib degrade entries written before the relay's
-          // v1.26 Polaris-Mono-for-local-ids fix (they would shadow the new
-          // word-level stream until their 7-day TTL elapsed)
-          try {
-            request.transaction?.objectStore("lyrics").clear();
-          } catch {}
         }
 
         if (!db.objectStoreNames.contains("artists")) {
@@ -177,19 +164,6 @@ class LinerDb {
           artistStore.createIndex("lastCheckedAt", "lastCheckedAt", {
             unique: false,
           });
-        }
-
-        if (!db.objectStoreNames.contains("localTracks")) {
-          const localTrackStore = db.createObjectStore("localTracks", {
-            keyPath: "id",
-          });
-          localTrackStore.createIndex("addedAt", "addedAt", {
-            unique: false,
-          });
-        }
-
-        if (!db.objectStoreNames.contains("localAudio")) {
-          db.createObjectStore("localAudio", { keyPath: "id" });
         }
       };
 
@@ -225,13 +199,7 @@ class LinerDb {
 
   // executes indexeddb transaction with one auto-reconnect retry and zero unhandled rejections
   private async runTransaction<T>(
-    storeName:
-      | "tracks"
-      | "audio"
-      | "lyrics"
-      | "artists"
-      | "localTracks"
-      | "localAudio",
+    storeName: "tracks" | "audio" | "lyrics" | "artists",
     mode: IDBTransactionMode,
     operation: (store: IDBObjectStore) => Promise<T>,
   ): Promise<T | null> {
@@ -367,9 +335,7 @@ class LinerDb {
     mimeType: string,
     lastPlayedAt?: number,
   ): Promise<void> {
-    // pull the authoritative record (possibly beyond the in-memory window) so a
-    // re-save never silently drops a download pin
-    const existing = (await this.getAudio(trackId)) ?? undefined;
+    const existing = this.memAudio.get(trackId);
     const now = Date.now();
     const record: CachedAudioRecord = {
       trackId,
@@ -378,7 +344,6 @@ class LinerDb {
       byteSize: blob.size,
       savedAt: existing?.savedAt ?? now,
       lastPlayedAt: lastPlayedAt ?? now,
-      ...(existing?.pinnedAt ? { pinnedAt: existing.pinnedAt } : {}),
     };
     this.rememberAudio(trackId, record);
 
@@ -439,54 +404,6 @@ class LinerDb {
     return memList;
   }
 
-/** mark/unmark a cached audio blob as a user download (pinned, never evicted) */
-  async setAudioPinned(trackId: string, pinned: boolean): Promise<void> {
-    const record = await this.getAudio(trackId);
-    if (!record) return;
-    if (pinned) record.pinnedAt = record.pinnedAt ?? Date.now();
-    else delete record.pinnedAt;
-    this.rememberAudio(trackId, record);
-
-    await this.runTransaction("audio", "readwrite", (store) => {
-      return new Promise<void>((resolve) => {
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
-    });
-  }
-
-  /** all pinned (downloaded) audio records, newest download first */
-  async getPinnedAudioRecords(): Promise<CachedAudioRecord[]> {
-    const result = await this.runTransaction("audio", "readonly", (store) => {
-      return new Promise<CachedAudioRecord[]>((resolve) => {
-        const records: CachedAudioRecord[] = [];
-        const req = store.openCursor();
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (cursor) {
-            const val = cursor.value as CachedAudioRecord;
-            if (val.pinnedAt) records.push(val);
-            cursor.continue();
-          } else {
-            records.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-            resolve(records);
-          }
-        };
-        req.onerror = () => resolve([]);
-      });
-    });
-
-    if (result && result.length > 0) return result;
-
-    const memList = Array.from(this.memAudio.values()).filter(
-      (item) => item.pinnedAt,
-    );
-    memList.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-    return memList;
-  }
-
-  /** storage-usage listing (no blobs): trackId + sizes for the storage meter */
   async listAudioEntries(): Promise<CachedAudioEntry[]> {
     const result = await this.runTransaction("audio", "readonly", (store) => {
       return new Promise<CachedAudioEntry[]>((resolve) => {
@@ -510,6 +427,7 @@ class LinerDb {
         req.onerror = () => resolve([]);
       });
     });
+
     return result ?? [];
   }
 
@@ -531,6 +449,30 @@ class LinerDb {
     this.memAudio.delete(trackId);
 
     await this.runTransaction("audio", "readwrite", (store) => {
+      return new Promise<void>((resolve) => {
+        const req = store.delete(trackId);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+      });
+    });
+  }
+
+  async listAudioIds(): Promise<string[]> {
+    const result = await this.runTransaction("audio", "readonly", (store) => {
+      return new Promise<string[]>((resolve) => {
+        const req = store.getAllKeys();
+        req.onsuccess = () => resolve(req.result.map((key) => String(key)));
+        req.onerror = () => resolve([]);
+      });
+    });
+
+    return result ?? Array.from(this.memAudio.keys());
+  }
+
+  async deleteLyrics(trackId: string): Promise<void> {
+    this.memLyrics.delete(trackId);
+
+    await this.runTransaction("lyrics", "readwrite", (store) => {
       return new Promise<void>((resolve) => {
         const req = store.delete(trackId);
         req.onsuccess = () => resolve();
@@ -787,13 +729,7 @@ class LinerDb {
   }
 
   async clearStore(
-    storeName:
-      | "tracks"
-      | "audio"
-      | "lyrics"
-      | "artists"
-      | "localTracks"
-      | "localAudio",
+    storeName: "tracks" | "audio" | "lyrics" | "artists",
   ): Promise<void> {
     if (storeName === "tracks") this.memTracks.clear();
     if (storeName === "audio") this.memAudio.clear();
@@ -801,120 +737,6 @@ class LinerDb {
     if (storeName === "artists") this.memArtists.clear();
 
     await this.runTransaction(storeName, "readwrite", (store) => {
-      return new Promise<void>((resolve) => {
-        const req = store.clear();
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
-    });
-  }
-
-  // ------------------------------------------------------------------
-  // "on this device" — user-imported audio files. Deliberately NOT part
-  // of clearAll(): clearing the cache never touches the user's music.
-  // ------------------------------------------------------------------
-
-  async listLocalTracks(): Promise<LocalTrackRecord[]> {
-    const result = await this.runTransaction(
-      "localTracks",
-      "readonly",
-      (store) => {
-        return new Promise<LocalTrackRecord[]>((resolve) => {
-          const records: LocalTrackRecord[] = [];
-          const req = store.openCursor();
-          req.onsuccess = () => {
-            const cursor = req.result;
-            if (cursor) {
-              records.push(cursor.value as LocalTrackRecord);
-              cursor.continue();
-            } else {
-              resolve(records);
-            }
-          };
-          req.onerror = () => resolve([]);
-        });
-      },
-    );
-    return result ?? [];
-  }
-
-  async putLocalTrack(
-    record: LocalTrackRecord,
-    audioBlob: Blob,
-  ): Promise<void> {
-    await this.runTransaction("localTracks", "readwrite", (store) => {
-      return new Promise<void>((resolve, reject) => {
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    });
-    await this.runTransaction("localAudio", "readwrite", (store) => {
-      return new Promise<void>((resolve, reject) => {
-        const req = store.put({
-          id: record.id,
-          blob: audioBlob,
-          mimeType: record.mimeType,
-          byteSize: audioBlob.size,
-          savedAt: Date.now(),
-        });
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    });
-  }
-
-  async getLocalAudio(
-    id: string,
-  ): Promise<{ blob: Blob; mimeType: string } | null> {
-    const result = await this.runTransaction(
-      "localAudio",
-      "readonly",
-      (store) => {
-        return new Promise<{ blob: Blob; mimeType: string } | null>(
-          (resolve) => {
-            const req = store.get(id);
-            req.onsuccess = () => {
-              const record = req.result as
-                | { blob: Blob; mimeType: string }
-                | undefined;
-              resolve(record ?? null);
-            };
-            req.onerror = () => resolve(null);
-          },
-        );
-      },
-    );
-    return result;
-  }
-
-  /** removes the metadata row, its cover and the audio blob */
-  async deleteLocalTrack(id: string): Promise<void> {
-    await this.runTransaction("localTracks", "readwrite", (store) => {
-      return new Promise<void>((resolve) => {
-        const req = store.delete(id);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
-    });
-    await this.runTransaction("localAudio", "readwrite", (store) => {
-      return new Promise<void>((resolve) => {
-        const req = store.delete(id);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
-    });
-  }
-
-  async deleteAllLocalTracks(): Promise<void> {
-    await this.runTransaction("localTracks", "readwrite", (store) => {
-      return new Promise<void>((resolve) => {
-        const req = store.clear();
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
-    });
-    await this.runTransaction("localAudio", "readwrite", (store) => {
       return new Promise<void>((resolve) => {
         const req = store.clear();
         req.onsuccess = () => resolve();
@@ -943,19 +765,6 @@ class LinerDb {
     await this.clearStore("lyrics");
     await this.clearStore("artists");
   }
-
-  async listAudioIds(): Promise<string[]> {
-    const result = await this.runTransaction("audio", "readonly", (store) => {
-      return new Promise<string[]>((resolve) => {
-        const req = store.getAllKeys();
-        req.onsuccess = () => resolve(req.result.map((key) => String(key)));
-        req.onerror = () => resolve([]);
-      });
-    });
-
-    return result ?? [];
-  }
-
 }
 
 export const linerDb = new LinerDb();

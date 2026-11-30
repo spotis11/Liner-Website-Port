@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+const AUDIO_EXTENSION = /\.(mp3|flac|m4a|aac|ogg|opus|wav|webm)$/i;
+
 const carriesFiles = (event: DragEvent) =>
   Array.from(event.dataTransfer?.types ?? []).includes("Files");
 
@@ -7,6 +9,10 @@ const draggedFileCount = (event: DragEvent) =>
   Array.from(event.dataTransfer?.items ?? []).filter(
     (item) => item.kind === "file",
   ).length;
+
+export function isAudioFile(file: File): boolean {
+  return AUDIO_EXTENSION.test(file.name);
+}
 
 export function useAudioFileDrop(onDrop: (files: File[]) => void) {
   const [dragging, setDragging] = useState(false);

@@ -9,7 +9,7 @@ export interface SettingsNavIconProps {
 }
 
 const itemClass =
-  "group relative flex h-9 w-full cursor-pointer items-center gap-[10px] rounded-[12px] border-0 bg-transparent px-[10px] text-left text-body font-[500] leading-none transition-colors";
+  "group relative flex h-[32px] w-full shrink-0 cursor-pointer items-center gap-[10px] rounded-control border-0 bg-transparent px-[9px] text-left text-body font-[500] leading-[16px] transition-colors";
 
 export function NavItem({
   icon: Icon,
@@ -41,11 +41,11 @@ export function NavItem({
         <motion.span
           layoutId="settings-nav-active"
           transition={{ type: "spring", stiffness: 520, damping: 40 }}
-          className="absolute inset-0 rounded-[12px] bg-fill-hover"
+          className="absolute inset-0 rounded-control bg-fill-hover"
         />
       ) : null}
       <Icon
-        size={17}
+        size={16}
         weight="Bold"
         className={cn(
           "relative shrink-0 transition-colors",

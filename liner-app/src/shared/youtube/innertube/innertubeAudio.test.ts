@@ -18,7 +18,6 @@ vi.mock("../session/visitorSession", () => ({
 }));
 
 import {
-  PLAYBACK_PROFILES,
   resetPlaybackProfilePreference,
   resolveDirectAudioStream,
   STREAMS_REFUSED_MESSAGE,
@@ -49,15 +48,12 @@ const low: AudioFormat = {
   bitrate: 50_000,
 };
 
-function playerResponse(formats: unknown[], status = "OK", reason?: string) {
+function playerResponse(formats: unknown[], status = "OK") {
   return new Response(
     JSON.stringify({
       playabilityStatus: {
         status,
-        reason:
-          status === "OK"
-            ? undefined
-            : (reason ?? "Sign in to confirm"),
+        reason: status === "OK" ? undefined : "Sign in to confirm",
       },
       streamingData: { adaptiveFormats: formats },
     }),
@@ -217,63 +213,6 @@ describe("resolveDirectAudioStream", () => {
     ).toBe("VISIONOS");
   });
 
-  it("keeps the Riff clients last in the playback profile chain", () => {
-    expect(PLAYBACK_PROFILES.map((profile) => profile.clientName)).toEqual([
-      "TVHTML5",
-      "VISIONOS",
-      "ANDROID_VR",
-      "IOS",
-      "ANDROID_MUSIC",
-    ]);
-  });
-
-  it("falls back to the Riff IOS profile with plain urls when every device profile is refused", async () => {
-    // decipher is a file-wide mock reused by earlier tests — scope the
-    // assertion to calls made during THIS test
-    const decipherCallsBefore = webPlayer.decipher.mock.calls.length;
-    const fetchSpy = mockPlayerApi([
-      playerResponse([], "UNPLAYABLE"), // TVHTML5
-      playerResponse([], "UNPLAYABLE"), // VISIONOS
-      playerResponse([], "UNPLAYABLE"), // ANDROID_VR
-      playerResponse([
-        // IOS hands out plain `url` formats — no signatureCipher, no SABR
-        { itag: 251, url: opus.url, mimeType: opus.mimeType, bitrate: 137_000 },
-        { itag: 140, url: aac.url, mimeType: aac.mimeType, bitrate: 131_000 },
-      ]),
-    ]);
-
-    const stream = await resolveDirectAudioStream("dQw4w9WgXcQ");
-
-    expect(stream).toMatchObject({
-      itag: 251,
-      codec: "opus",
-      mimeType: "audio/webm",
-      url: opus.url,
-    });
-    expect(webPlayer.decipher.mock.calls.length).toBe(decipherCallsBefore);
-
-    const calls = playerCalls(fetchSpy);
-    expect(calls).toHaveLength(4);
-    const [iosUrl, iosInit] = calls[3];
-    expect(iosUrl).toBe(
-      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-    );
-    const headers = (iosInit?.headers ?? {}) as Record<string, string>;
-    expect(headers["x-youtube-client-name"]).toBe("5");
-    expect(headers["x-liner-user-agent"]).toContain("com.google.ios.youtube");
-    const body = JSON.parse(String(iosInit?.body));
-    expect(body.context.client).toMatchObject({
-      clientName: "IOS",
-      clientVersion: "20.10.4",
-      osName: "iOS",
-      osVersion: "18.3.2.22D60",
-      deviceMake: "Apple",
-      deviceModel: "iPhone16,2",
-      visitorData: "CgtVISITOR123",
-    });
-    expect(body.playbackContext).toBeUndefined();
-  });
-
   it("reports every profile failure when nothing is playable", async () => {
     mockPlayerApi([playerResponse([], "UNPLAYABLE")]);
     const rejection = expect(resolveDirectAudioStream("dQw4w9WgXcQ")).rejects;
@@ -291,13 +230,12 @@ describe("resolveDirectAudioStream", () => {
   });
 
   it("says the network is refused when googlevideo cannot be reached for any profile", async () => {
-    // upstream 3698672: a dead network counts as a refused network, not an
-    // unavailable track — the probe's network error must surface as refusal
-    const fetchSpy = mockPlayerApi([playerResponse([opus, aac])]);
-    fetchSpy.mockImplementation(async (input: FetchInput) => {
-      if (isStreamProbe(input)) throw new TypeError("Failed to fetch");
-      return playerResponse([opus, aac]).clone();
-    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: FetchInput) => {
+        if (isStreamProbe(input)) throw new TypeError("Failed to fetch");
+        return playerResponse([opus, aac]);
+      },
+    );
     await expect(resolveDirectAudioStream("dQw4w9WgXcQ")).rejects.toThrow(
       new RegExp(`^${STREAMS_REFUSED_MESSAGE}.*unreachable: Failed to fetch`),
     );
@@ -375,25 +313,5 @@ describe("resolveDirectAudioStream", () => {
       /not a YouTube video/,
     );
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("reports a network refusal when every profile is bot-checked", async () => {
-    webRemix.resolve.mockRejectedValue(
-      new Error("Sign in to confirm you're not a bot"),
-    );
-    mockPlayerApi([
-      playerResponse(
-        [],
-        "LOGIN_REQUIRED",
-        "Sign in to confirm you’re not a bot",
-      ),
-    ]);
-
-    await expect(resolveDirectAudioStream("dQw4w9WgXcQ")).rejects.toThrow(
-      /YouTube refused every audio stream from this network/,
-    );
-    await expect(resolveDirectAudioStream("dQw4w9WgXcQ")).rejects.toMatchObject(
-      { status: 403 },
-    );
   });
 });

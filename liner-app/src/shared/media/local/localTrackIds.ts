@@ -11,3 +11,11 @@ export function toLocalTrackId(fileId: string): string {
 export function localFileId(trackId: string): string {
   return trackId.slice(LOCAL_TRACK_PREFIX.length);
 }
+
+export function localTrackAudioUrl(trackId: string): string {
+  return `liner-local://audio/${localFileId(trackId)}`;
+}
+
+export function localTrackCoverUrl(fileId: string): string {
+  return `liner-local://cover/${fileId}`;
+}

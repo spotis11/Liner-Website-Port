@@ -35,21 +35,15 @@ export function AboutTabLinks() {
     },
     {
       id: "github",
-      url: "https://github.com/spotis11/Liner-Website-Port",
+      url: "https://github.com/tryliner/desktop",
       label: t("settings.about.github"),
       icon: <GithubFill size={17} />,
     },
     {
-      id: "discord_liner",
-      url: "https://discord.com/invite/liner",
-      label: t("settings.about.discord_liner"),
-      icon: <DiscordFill size={17} />,
-    },
-    {
-      id: "discord_jayjoice",
-      url: "https://discord.gg/ZhSKNj9KfF",
-      label: t("settings.about.discord_jayjoice"),
-      icon: <DiscordFill size={17} />,
+      id: "website",
+      url: "https://tryliner.fun",
+      label: t("settings.about.website"),
+      icon: <World2Line size={17} />,
     },
   ];
 

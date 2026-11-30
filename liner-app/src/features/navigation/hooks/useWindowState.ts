@@ -5,27 +5,20 @@ export interface WindowStateHookResult {
   isMaximized: boolean;
   isFullScreen: boolean;
   isEdgeToEdge: boolean;
+  usesNativeControls: boolean;
 }
 
 let activeF11Count = 0;
 let activeWindowStateInstances = 0;
 
-// Electron: swallow F11 so the OS window fullscreen stays coordinated by the
-// main process. Plain browsers: F11 must fall through to the browser's own
-// real fullscreen (requestFullscreen-style, no preventDefault) — the website
-// port relies on it because there is no Electron window to coordinate.
 const handlePreventF11 = (e: KeyboardEvent) => {
   if (e.key !== "F11") return;
-  // Plain browsers: F11 falls through to the browser's own real fullscreen —
-  // the website port relies on it because there is no Electron window to
-  // coordinate (swallowing it would strand web users without any fullscreen).
-  if (!window.linerElectron) return;
-  // Electron: Chromium's own F11 binding fullscreens the window outside the
-  // state sync, so it stays swallowed on every platform. Linux gets the
-  // standard desktop behavior wired back through the window-controls IPC.
+  // Chromium's own F11 binding fullscreens the window outside our state sync,
+  // so it stays swallowed on every platform. Linux gets the standard desktop
+  // behavior wired back through the same IPC the window controls use.
   e.preventDefault();
   if (e.repeat) return;
-  if (window.linerElectron.platform === "linux") {
+  if (window.linerElectron?.platform === "linux") {
     void window.linerElectron.toggleFullScreen?.();
   }
 };
@@ -205,6 +198,8 @@ export function useWindowState(): WindowStateHookResult {
     isMaximized,
     isFullScreen,
     isEdgeToEdge,
+    usesNativeControls:
+      isFullScreen && window.linerElectron?.platform === "darwin",
   };
 }
 

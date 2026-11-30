@@ -23,6 +23,7 @@ import {
 // backend, so the dual-mode relay calls those handlers with rewritten paths.
 import { GET as websiteMeGET } from "@/app/api/auth/me/route";
 import { PATCH as websiteProfilePATCH } from "@/app/api/auth/profile/route";
+import { POST as websitePasswordPOST } from "@/app/api/auth/password/route";
 import { POST as websiteRefreshPOST } from "@/app/api/auth/refresh/route";
 import { POST as websiteLogoutPOST } from "@/app/api/auth/logout/route";
 import {
@@ -767,7 +768,29 @@ async function websiteDispatch(
     return new NextResponse(null, { status: 204 });
   }
   if (route === "me/profile" && method === "GET") {
-    return websiteMeGET(q("/api/auth/me"));
+    // v2.2.0 profile editor: synthesize the MyProfileResponse the client
+    // reads (identity from the website account, default empty layout)
+    const meRes = await websiteMeGET(q("/api/auth/me"));
+    if (!meRes.ok) return meRes;
+    const user = (await meRes.json().catch(() => null)) as {
+      displayName?: string | null;
+      bio?: string | null;
+      showActivity?: boolean;
+      username?: string | null;
+    } | null;
+    return NextResponse.json({
+      revision: 1,
+      layout: { columns: [[], []], hidden: [[], []] },
+      activity: { listeningHistory: user?.showActivity !== false },
+      identity: {
+        displayName: user?.displayName ?? null,
+        bio: user?.bio ?? null,
+        nameFont: null,
+        telegramHandle: null,
+        discord: null,
+      },
+      incomingFriendRequests: 0,
+    });
   }
   if (route === "me/profile" && method === "PATCH") {
     return websiteProfilePATCH(q("/api/auth/profile"));
@@ -1026,6 +1049,111 @@ async function websiteDispatch(
     return new NextResponse(null, { status: 204 });
   }
 
+  // ---- v2.2.0 client surfaces (notifications / wave / account rows) -----
+  if (route === "me/notifications" && method === "GET") {
+    return NextResponse.json({ items: [] });
+  }
+  if (route === "me/notifications" && method === "PATCH") {
+    return new NextResponse(null, { status: 204 });
+  }
+  if (route.startsWith("me/notifications/")) {
+    return new NextResponse(null, { status: 204 });
+  }
+  if (route === "me/wave" && method === "GET") {
+    // wave = one discovery batch. Reuse the daily-mix track pool (real local
+    // tracks from the account's likes) so the official surface has content.
+    const mixesRes = await dailyMixes(req);
+    let tracks: unknown[] = [];
+    try {
+      const body = (await mixesRes.json()) as {
+        items?: { tracks?: unknown[] }[];
+      };
+      tracks = body.items?.[0]?.tracks ?? [];
+    } catch {
+      /* keep the empty batch */
+    }
+    return NextResponse.json({
+      batchId: `wave-${Date.now()}`,
+      items: tracks,
+    });
+  }
+  if (route === "me/wave/styles" && method === "GET") {
+    return NextResponse.json({ items: [] });
+  }
+  if (route === "me/password" && method === "PUT") {
+    // official body { currentPassword, newPassword, signOutOtherSessions } —
+    // the website backend reads { currentPassword, password }
+    let translated = "{}";
+    try {
+      const raw = JSON.parse(
+        bodyBytes ? new TextDecoder().decode(bodyBytes) : "{}",
+      ) as { currentPassword?: string; newPassword?: string };
+      translated = JSON.stringify({
+        currentPassword: raw.currentPassword,
+        password: raw.newPassword,
+      });
+    } catch {
+      /* fall through — the backend answers 400 on an unreadable body */
+    }
+    return websitePasswordPOST(
+      websiteRequest(req, "/api/auth/password", Buffer.from(translated)),
+    );
+  }
+  if (route === "me/username" && method === "PUT") {
+    // the official editor sends { username } — same profile PATCH backend
+    return websiteProfilePATCH(q("/api/auth/profile"));
+  }
+  if (route === "me/email" && method === "PUT") {
+    // the website backend has no email-change flow yet — say so instead of
+    // silently acknowledging a change that never happens
+    return NextResponse.json(
+      {
+        error: "Email changes are not available on this port yet.",
+        code: "NOT_AVAILABLE",
+      },
+      { status: 501 },
+    );
+  }
+  if (route === "me" && method === "DELETE") {
+    return NextResponse.json(
+      {
+        error: "Account deletion is not available on this port yet.",
+        code: "NOT_AVAILABLE",
+      },
+      { status: 501 },
+    );
+  }
+  if (route.startsWith("me/media/")) {
+    return NextResponse.json(
+      {
+        error: "Profile media uploads are not available on this port yet.",
+        code: "NOT_AVAILABLE",
+      },
+      { status: 501 },
+    );
+  }
+  const profileViewMatch = route.match(/^profiles\/([^/]+)$/);
+  if (profileViewMatch && method === "GET") {
+    return websiteProfileView(req, decodeURIComponent(profileViewMatch[1]));
+  }
+  if (route === "profile-modules" && method === "GET") {
+    // every official module type, all "needs setup" — the local profile
+    // renders empty until the real module store exists
+    const types = [
+      "top_tracks",
+      "top_artists",
+      "recent_tracks",
+      "pinned_playlists",
+      "saved",
+      "saved_albums",
+      "shelf",
+      "now_playing",
+    ];
+    return NextResponse.json({
+      items: types.map((type) => ({ type, needsSetup: true })),
+    });
+  }
+
   // anonymous catalog/social fallbacks (website tokens stay local)
   return forwardAnonymous(req, `/v1/${route}${search}`, bodyBytes);
 }
@@ -1035,6 +1163,59 @@ interface LikedSnapshot {
   artist: string;
   snapshot: string | null;
   likedAt: Date;
+}
+
+/**
+ * GET /v1/profiles/:username — the official profile page. Local accounts are
+ * answered straight from the database; unknown usernames 404 exactly like
+ * the upstream api would.
+ */
+async function websiteProfileView(
+  req: NextRequest,
+  username: string,
+): Promise<NextResponse> {
+  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  const identity = await verifyAccessToken(bearer).catch(() => null);
+  const account = await db.account.findUnique({
+    where: { username },
+    select: {
+      id: true,
+      username: true,
+      displayName: true,
+      avatarUrl: true,
+      bio: true,
+      isPublic: true,
+    },
+  });
+  if (!account) {
+    return NextResponse.json(
+      { error: "Profile not found.", code: "PROFILE_NOT_FOUND" },
+      { status: 404 },
+    );
+  }
+  if (account.isPublic === false && account.id !== identity?.accountId) {
+    return NextResponse.json(
+      { error: "Profile not found.", code: "PROFILE_NOT_FOUND" },
+      { status: 404 },
+    );
+  }
+  return NextResponse.json({
+    user: {
+      id: account.id,
+      username: account.username,
+      displayName: account.displayName,
+      avatarUrl: account.avatarUrl,
+      bio: account.bio,
+      nameFont: null,
+      telegramHandle: null,
+      discord: null,
+    },
+    isOwner: account.id === identity?.accountId,
+    friends: { count: 0, preview: [] },
+    friendship: null,
+    columns: [],
+    hidden: [],
+  });
 }
 
 async function likedTracksOf(accountId: string | null): Promise<LikedSnapshot[]> {

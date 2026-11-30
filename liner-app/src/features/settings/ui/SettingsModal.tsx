@@ -1,16 +1,13 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useOverlaySettingsStore } from "@/features/overlay";
 import { motion } from "framer-motion";
 import {
   CloseLine,
   DiscordFill,
-  KeyboardLine,
-  User3Line,
   KeyboardFill,
+  User3Fill,
   YoutubeFill,
-  AnnouncementLine,
-  ForbidCircleLine,
-  UserSearchLine,
-  Music2Line,
+  Translate2AiFill,
 } from "@mingcute/react";
 import {
   Play,
@@ -18,33 +15,25 @@ import {
   InfoCircle,
   Database,
   Widget5,
-  Gallery,
-  Translation,
 } from "@solar-icons/react";
 import Dialog from "@/shared/ui/Dialog";
 import { DialogHeader } from "@/shared/ui";
 import { useScrollFade } from "@/shared/hooks";
 import { useTranslation, getTranslationsForAllLocales } from "@/languages";
 import { useModalStore } from "@/features/library";
+import { AiTranslateSettingsTab } from "@/features/lyrics";
+import { useAuthStore } from "@/features/auth";
 import {
+  AccountTab,
   PlaybackTab,
   ShortcutsTab,
   AppearanceTab,
-  CustomizationTab,
   StorageTab,
   AboutTab,
   OverlayTab,
-  LyricsTab,
   DiscordTab,
   YoutubeTab,
-  AccountTab,
-  AnnouncementTab,
-  UserFinderTab,
-  ModerationTab,
 } from "./tabs";
-import { AiTranslateSettingsTab } from "@/features/lyrics";
-import { useAuthStore } from "@/features/auth";
-import { isWebsiteAdmin } from "@/features/announcements";
 import { SettingsSidebar, type SettingsNavIconProps } from "./SettingsSidebar";
 
 type TabId =
@@ -52,123 +41,60 @@ type TabId =
   | "Playback"
   | "Shortcuts"
   | "Overlay"
-  | "Lyrics"
   | "Discord"
   | "Youtube"
   | "AiTranslate"
   | "Appearance"
-  | "Customization"
   | "Storage"
-  | "About"
-  | "Announcement"
-  | "UserFinder"
-  | "Moderation";
+  | "About";
 
-const navGroupClass =
-  "flex flex-col gap-[1px] rounded-[14px] bg-bg-surface/70 p-[4px] dark:bg-white/[0.06]";
-
-const TAB_ICONS: Record<TabId, React.ComponentType<any>> = {
-  Account: User3Line,
+const TAB_ICONS: Record<TabId, React.ComponentType<SettingsNavIconProps>> = {
+  Account: User3Fill,
   Playback: Play,
   Shortcuts: KeyboardFill,
   Overlay: Widget5,
-  Lyrics: Music2Line,
   Discord: DiscordFill,
   Youtube: YoutubeFill,
-  AiTranslate: Translation,
+  AiTranslate: Translate2AiFill,
   Appearance: Palette,
-  Customization: Gallery,
   Storage: Database,
   About: InfoCircle,
-  Announcement: AnnouncementLine,
-  UserFinder: UserSearchLine,
-  Moderation: ForbidCircleLine,
 };
 
 type TabGroupKey =
-  | "account"
-  | "player"
-  | "interface"
-  | "integrations"
-  | "application"
-  | "website";
+  "account" | "player" | "interface" | "integrations" | "application";
 
 const TAB_GROUPS: { labelKey: TabGroupKey; ids: TabId[] }[] = [
   { labelKey: "account", ids: ["Account"] },
   { labelKey: "player", ids: ["Playback", "Shortcuts"] },
-  { labelKey: "interface", ids: ["Appearance", "Overlay", "Lyrics", "Customization"] },
+  { labelKey: "interface", ids: ["Appearance", "Overlay"] },
   { labelKey: "integrations", ids: ["Youtube", "AiTranslate", "Discord"] },
   { labelKey: "application", ids: ["Storage", "About"] },
-  // website-port group: only visible to the site owner (see visibleGroups)
-  { labelKey: "website", ids: ["Announcement", "UserFinder", "Moderation"] },
 ];
 
-const WEBSITE_GROUP_LABEL_KEY: TabGroupKey = "website";
-
 const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
-  // Account
+  { tabId: "Account", titleKey: "settings.account.email.title" },
+  { tabId: "Account", titleKey: "settings.account.password.title" },
+  { tabId: "Account", titleKey: "settings.account.devices.title" },
+  { tabId: "Appearance", titleKey: "settings.sidebar.title" },
   {
-    tabId: "Account",
-    titleKey: "settings.profile.details_section",
-    descKey: "settings.profile.details_subtitle",
+    tabId: "Appearance",
+    titleKey: "settings.sidebar.show_cached.title",
+    descKey: "settings.sidebar.show_cached.description",
   },
   {
-    tabId: "Account",
-    titleKey: "settings.profile.display_name_label",
-    descKey: "settings.profile.display_name_placeholder",
+    tabId: "Appearance",
+    titleKey: "settings.sidebar.show_local.title",
+    descKey: "settings.sidebar.show_local.description",
   },
   {
-    tabId: "Account",
-    titleKey: "settings.profile.username_label",
-    descKey: "settings.profile.username_hint",
+    tabId: "Appearance",
+    titleKey: "settings.sidebar.pinned_only.title",
+    descKey: "settings.sidebar.pinned_only.description",
   },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.bio_label",
-    descKey: "settings.profile.bio_placeholder",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.avatar_change",
-    descKey: "settings.profile.avatar_remove",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.public_profile.title",
-    descKey: "settings.profile.public_profile.description",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.show_activity.title",
-    descKey: "settings.profile.show_activity.description",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.show_history.title",
-    descKey: "settings.profile.show_history.description",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.show_liked_tracks.title",
-    descKey: "settings.profile.show_liked_tracks.description",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.participate_leaderboards.title",
-    descKey: "settings.profile.participate_leaderboards.description",
-  },
-  {
-    tabId: "Account",
-    titleKey: "settings.profile.change_password",
-    descKey: "settings.profile.password_note",
-  },
-
+  { tabId: "Account", titleKey: "settings.account.methods.title" },
+  { tabId: "Account", titleKey: "settings.account.delete.title" },
   // Playback
-  {
-    tabId: "Playback",
-    titleKey: "settings.hover_preview.title",
-    descKey: "settings.hover_preview.description",
-  },
   {
     tabId: "Playback",
     titleKey: "settings.autoplay_similar.title",
@@ -259,27 +185,6 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
     descKey: "settings.overlay.always_on_top.description",
   },
 
-  // Lyrics
-  {
-    tabId: "Lyrics",
-    titleKey: "settings.lyrics.style",
-    descKey: "settings.lyrics.style_desc",
-  },
-  {
-    tabId: "Lyrics",
-    titleKey: "settings.lyrics.custom_color",
-    descKey: "settings.lyrics.custom_color_desc",
-  },
-  {
-    tabId: "Lyrics",
-    titleKey: "settings.lyrics.glow",
-    descKey: "settings.lyrics.glow_desc",
-  },
-  {
-    tabId: "Lyrics",
-    titleKey: "settings.lyrics.size",
-  },
-
   // Discord
   {
     tabId: "Discord",
@@ -316,8 +221,6 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
     titleKey: "settings.discord.show_download_button.title",
     descKey: "settings.discord.show_download_button.description",
   },
-
-  // Integrations
   {
     tabId: "Youtube",
     titleKey: "settings.youtube.account_playback.title",
@@ -347,38 +250,8 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
   },
   {
     tabId: "Appearance",
-    titleKey: "settings.appearance.same_as_device_title",
-    descKey: "settings.appearance.same_as_device_description",
-  },
-  {
-    tabId: "Appearance",
-    titleKey: "settings.appearance.color_themes_title",
-    descKey: "settings.appearance.color_themes_description",
-  },
-  {
-    tabId: "Appearance",
-    titleKey: "settings.cover_glow.title",
-    descKey: "settings.cover_glow.description",
-  },
-  {
-    tabId: "Appearance",
-    titleKey: "settings.appearance.liquid_glass_title",
-    descKey: "settings.appearance.liquid_glass_description",
-  },
-  {
-    tabId: "Customization",
-    titleKey: "settings.customization.wallpaper_title",
-    descKey: "settings.customization.wallpaper_description",
-  },
-  {
-    tabId: "Customization",
-    titleKey: "settings.customization.blocks_title",
-    descKey: "settings.customization.blocks_description",
-  },
-  {
-    tabId: "Customization",
-    titleKey: "settings.customization.reset_all",
-    descKey: "settings.customization.reset_all_desc",
+    titleKey: "settings.theme.title",
+    descKey: "settings.theme.description",
   },
 
   // Storage
@@ -424,121 +297,58 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
   { tabId: "About", titleKey: "settings.notifications.test_button" },
 ];
 
-// searchable entries for the website-owner-only Announcement tab
-const ANNOUNCEMENT_SEARCH_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
-  {
-    tabId: "Announcement",
-    titleKey: "settings.announcement.section_title",
-    descKey: "settings.announcement.section_subtitle",
-  },
-  {
-    tabId: "Announcement",
-    titleKey: "settings.announcement.message_label",
-    descKey: "settings.announcement.message_placeholder",
-  },
-];
-
-// searchable entries for the website-owner-only User Finder tab
-const USER_FINDER_SEARCH_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
-  {
-    tabId: "UserFinder",
-    titleKey: "settings.user_finder.title",
-    descKey: "settings.user_finder.description",
-  },
-  {
-    tabId: "UserFinder",
-    titleKey: "settings.user_finder.recent_songs",
-  },
-];
-
-// searchable entries for the website-owner-only Moderation (bans) tab
-const MODERATION_SEARCH_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
-  {
-    tabId: "Moderation",
-    titleKey: "settings.moderation.section_title",
-    descKey: "settings.moderation.section_subtitle",
-  },
-  {
-    tabId: "Moderation",
-    titleKey: "settings.moderation.ban_title",
-    descKey: "settings.moderation.ban_hint",
-  },
-  {
-    tabId: "Moderation",
-    titleKey: "settings.moderation.unban_title",
-    descKey: "settings.moderation.unban_hint",
-  },
-];
-
-const font = { fontFamily: "var(--font-inter), sans-serif" } as const;
+const MASCOT_CLICKS = 5;
+const MASCOT_CLICK_GAP_MS = 600;
 
 export default function SettingsModal() {
   const { t } = useTranslation();
   const open = useModalStore((state) => state.settingsOpen);
   const close = useModalStore((state) => state.closeSettings);
-  const requestedTab = useModalStore((state) => state.settingsRequestedTab);
-  const consumeSettingsRequestedTab = useModalStore(
-    (state) => state.consumeSettingsRequestedTab,
-  );
 
-  const [activeTab, setActiveTab] = useState<TabId>("Account");
+  const signedIn = useAuthStore((state) => state.status === "authenticated");
+  const [activeTab, setActiveTab] = useState<TabId>(
+    signedIn ? "Account" : "Playback",
+  );
   const [searchQuery, setSearchQuery] = useState("");
-  // The sidebar Profile button (and other deep links) can request a tab:
-  // honor it whenever the modal opens, then clear the request.
-  useEffect(() => {
-    if (!open || !requestedTab) return;
-    const validTabs = TAB_GROUPS.flatMap((group) => group.ids);
-    if ((validTabs as string[]).includes(requestedTab)) {
-      setActiveTab(requestedTab as TabId);
-    }
-    consumeSettingsRequestedTab();
-  }, [open, requestedTab, consumeSettingsRequestedTab]);
-
-  // website-port owner gate: the Announcement and Moderation tabs exist only for @jayzeyluna
-  const authUser = useAuthStore((state) => state.user);
-  const isAdmin = isWebsiteAdmin(authUser?.username);
-  const visibleGroups = useMemo(
-    () =>
-      isAdmin
-        ? TAB_GROUPS
-        : TAB_GROUPS.filter((group) => group.labelKey !== WEBSITE_GROUP_LABEL_KEY),
-    [isAdmin],
-  );
-  const searchableItems = useMemo(
-    () =>
-      isAdmin
-        ? [...SETTING_ITEMS, ...ANNOUNCEMENT_SEARCH_ITEMS, ...USER_FINDER_SEARCH_ITEMS, ...MODERATION_SEARCH_ITEMS]
-        : SETTING_ITEMS,
-    [isAdmin],
-  );
 
   const handleClose = () => {
     setSearchQuery("");
     close();
   };
 
+  // the easter egg: five quick clicks on the overlay tab reveal the pixel mascot's switch
+  const overlayClicks = useRef({ count: 0, at: 0 });
+  const selectTab = (id: TabId) => {
+    setActiveTab(id);
+    const clicks = overlayClicks.current;
+    if (id !== "Overlay") {
+      clicks.count = 0;
+      return;
+    }
+    const now = Date.now();
+    clicks.count = now - clicks.at < MASCOT_CLICK_GAP_MS ? clicks.count + 1 : 1;
+    clicks.at = now;
+    if (clicks.count >= MASCOT_CLICKS) {
+      clicks.count = 0;
+      useOverlaySettingsStore.getState().unlockMascot();
+    }
+  };
+
   const tabLabels: Record<TabId, string> = {
-    Account: t("settings.tabs.account") || "Account",
+    Account: t("settings.tabs.account"),
     Playback: t("settings.tabs.playback"),
     Shortcuts: t("settings.tabs.shortcuts") || "Shortcuts",
     Overlay: t("settings.tabs.overlay") || "Overlay",
-    Lyrics: t("settings.tabs.lyrics") || "Lyrics",
     Discord: t("settings.tabs.discord") || "Discord RPC",
     Youtube: t("settings.tabs.youtube") || "YouTube",
     AiTranslate: t("settings.tabs.ai_translate") || "AI Translate",
     Appearance: t("settings.tabs.appearance"),
-    Customization: t("settings.tabs.customization") || "Customization",
     Storage: t("settings.tabs.storage"),
     About: t("settings.tabs.about"),
-    Announcement: t("settings.tabs.announcement") || "Announcement",
-    UserFinder: t("settings.user_finder.title") || "User Finder",
-    Moderation: t("settings.tabs.moderation") || "Moderation",
   };
 
   const tabDescriptions: Record<TabId, string> = {
-    Account:
-      t("settings.profile.description") ||
-      "Update your public profile, avatar and privacy preferences.",
+    Account: t("settings.account.description"),
     Playback: t("settings.playback.description"),
     Shortcuts:
       t("settings.shortcuts.description") ||
@@ -546,9 +356,6 @@ export default function SettingsModal() {
     Overlay:
       t("settings.overlay.description") ||
       "Desktop overlay behavior, position and lyrics display.",
-    Lyrics:
-      t("settings.lyrics.description") ||
-      "Set lyric style, color and glow across Liner.",
     Discord:
       t("settings.discord.description") ||
       "Show what you're listening to on Discord with artwork, artist badge and progress bar.",
@@ -557,20 +364,10 @@ export default function SettingsModal() {
       "Sign in to your YouTube account to prevent playback errors.",
     AiTranslate:
       t("settings.ai_translate.description") ||
-      "Translate lyrics with AI providers or Google Translate.",
+      "Translate lyrics with AI providers — singable line-by-line subtitles.",
     Appearance: t("settings.theme.description"),
-    Customization:
-      t("settings.customization.description") ||
-      "Window background wallpaper, transparency and block blur effects.",
     Storage: t("settings.storage.description"),
     About: t("settings.about.tagline"),
-    Announcement:
-      t("settings.announcement.description") ||
-      "Broadcast a message to everyone on the website.",
-    UserFinder: t("settings.user_finder.description"),
-    Moderation:
-      t("settings.moderation.description") ||
-      "Ban accounts from this website and lift bans again.",
   };
 
   const matchingTabIds = useMemo(() => {
@@ -578,58 +375,43 @@ export default function SettingsModal() {
     const query = searchQuery.toLowerCase().trim();
     const set = new Set<TabId>();
 
-    const TAB_LABEL_KEYS: Partial<Record<TabId, string>> = {
+    const TAB_LABEL_KEYS: Record<TabId, string> = {
       Account: "settings.tabs.account",
       Playback: "settings.tabs.playback",
       Shortcuts: "settings.tabs.shortcuts",
       Overlay: "settings.tabs.overlay",
-      Lyrics: "settings.tabs.lyrics",
       Discord: "settings.tabs.discord",
       Youtube: "settings.tabs.youtube",
       AiTranslate: "settings.tabs.ai_translate",
       Appearance: "settings.theme.title",
-      Customization: "settings.tabs.customization",
       Storage: "settings.tabs.storage",
       About: "settings.tabs.about",
-      ...(isAdmin ? { Announcement: "settings.tabs.announcement" } : {}),
-      ...(isAdmin ? { Moderation: "settings.tabs.moderation" } : {}),
     };
 
-    const TAB_DESC_KEYS: Partial<Record<TabId, string>> = {
-      Account: "settings.profile.description",
+    const TAB_DESC_KEYS: Record<TabId, string> = {
+      Account: "settings.account.description",
       Playback: "settings.playback.description",
       Shortcuts: "settings.shortcuts.description",
       Overlay: "settings.overlay.description",
-      Lyrics: "settings.lyrics.description",
       Discord: "settings.discord.description",
       Youtube: "settings.youtube.description",
       AiTranslate: "settings.ai_translate.description",
       Appearance: "settings.theme.description",
-      Customization: "settings.customization.description",
       Storage: "settings.storage.description",
       About: "settings.about.tagline",
-      ...(isAdmin
-        ? { Announcement: "settings.announcement.description" }
-        : {}),
-      ...(isAdmin
-        ? { Moderation: "settings.moderation.description" }
-        : {}),
     };
 
     (Object.keys(TAB_LABEL_KEYS) as TabId[]).forEach((tabId) => {
-      const labelKey = TAB_LABEL_KEYS[tabId];
-      const descKey = TAB_DESC_KEYS[tabId];
-      if (!labelKey) return;
       const texts = [
-        ...getTranslationsForAllLocales(labelKey),
-        ...(descKey ? getTranslationsForAllLocales(descKey) : []),
+        ...getTranslationsForAllLocales(TAB_LABEL_KEYS[tabId]),
+        ...getTranslationsForAllLocales(TAB_DESC_KEYS[tabId]),
       ];
       if (texts.some((txt) => txt.toLowerCase().includes(query))) {
         set.add(tabId);
       }
     });
 
-    searchableItems.forEach((item) => {
+    SETTING_ITEMS.forEach((item) => {
       const texts = [
         ...getTranslationsForAllLocales(item.titleKey),
         ...(item.descKey ? getTranslationsForAllLocales(item.descKey) : []),
@@ -640,18 +422,16 @@ export default function SettingsModal() {
     });
 
     return set;
-  }, [searchQuery, isAdmin, searchableItems]);
+  }, [searchQuery]);
 
   const filteredGroups = useMemo(() => {
-    if (!matchingTabIds) return visibleGroups;
+    if (!matchingTabIds) return TAB_GROUPS;
 
-    return visibleGroups
-      .map((group) => {
-        const ids = group.ids.filter((id) => matchingTabIds.has(id));
-        return { ...group, ids };
-      })
-      .filter((group) => group.ids.length > 0);
-  }, [matchingTabIds, visibleGroups]);
+    return TAB_GROUPS.map((group) => {
+      const ids = group.ids.filter((id) => matchingTabIds.has(id));
+      return { ...group, ids };
+    }).filter((group) => group.ids.length > 0);
+  }, [matchingTabIds]);
 
   useEffect(() => {
     if (!searchQuery.trim()) return;
@@ -660,14 +440,14 @@ export default function SettingsModal() {
       matchingTabIds.size > 0 &&
       !matchingTabIds.has(activeTab)
     ) {
-      const firstMatch = visibleGroups.flatMap((g) => g.ids).find((id) =>
+      const firstMatch = TAB_GROUPS.flatMap((g) => g.ids).find((id) =>
         matchingTabIds.has(id),
       );
       if (firstMatch) {
         setActiveTab(firstMatch);
       }
     }
-  }, [searchQuery, matchingTabIds, activeTab, visibleGroups]);
+  }, [searchQuery, matchingTabIds, activeTab]);
 
   const {
     attach: attachContentFade,
@@ -680,12 +460,12 @@ export default function SettingsModal() {
       open={open}
       onOpenChange={(next) => (!next ? handleClose() : undefined)}
       maxWidth={940}
-      className="p-0 h-[720px] !max-h-[90vh] !flex-row overflow-hidden"
+      className="p-0 h-[720px] !max-h-[90vh] !flex-row overflow-hidden !bg-bg-canvas !backdrop-blur-none !backdrop-saturate-100"
     >
       <SettingsSidebar
         groups={filteredGroups}
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={selectTab}
         labels={tabLabels}
         icons={TAB_ICONS}
         searchQuery={searchQuery}
@@ -693,7 +473,8 @@ export default function SettingsModal() {
         onClose={handleClose}
       />
 
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* the sidebar sits on the black canvas, the page in its own card beside it */}
+      <div className="relative my-[8px] mr-[8px] flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] rounded-l-[8px] bg-bg-surface dark:bg-bg-elevated">
         <DialogHeader
           className="shrink-0 px-[20px] pt-[20px] pb-[16px]"
           title={tabLabels[activeTab]}
@@ -736,35 +517,20 @@ export default function SettingsModal() {
               {activeTab === "Overlay" && (
                 <OverlayTab searchQuery={searchQuery} />
               )}
-              {activeTab === "Lyrics" && <LyricsTab searchQuery={searchQuery} />}
               {activeTab === "Discord" && (
                 <DiscordTab searchQuery={searchQuery} />
               )}
               {activeTab === "Youtube" && (
                 <YoutubeTab searchQuery={searchQuery} />
               )}
-              {activeTab === "AiTranslate" && (
-                <AiTranslateSettingsTab />
-              )}
+              {activeTab === "AiTranslate" && <AiTranslateSettingsTab />}
               {activeTab === "Appearance" && (
                 <AppearanceTab searchQuery={searchQuery} />
-              )}
-              {activeTab === "Customization" && (
-                <CustomizationTab searchQuery={searchQuery} />
               )}
               {activeTab === "Storage" && (
                 <StorageTab searchQuery={searchQuery} />
               )}
               {activeTab === "About" && <AboutTab searchQuery={searchQuery} />}
-              {activeTab === "Announcement" && isAdmin && (
-                <AnnouncementTab searchQuery={searchQuery} />
-              )}
-              {activeTab === "UserFinder" && isAdmin && (
-                <UserFinderTab searchQuery={searchQuery} />
-              )}
-              {activeTab === "Moderation" && isAdmin && (
-                <ModerationTab searchQuery={searchQuery} />
-              )}
             </motion.div>
           </div>
         </div>

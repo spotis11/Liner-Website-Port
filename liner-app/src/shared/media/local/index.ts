@@ -1,20 +1,13 @@
 export {
   isLocalTrackId,
   localFileId,
+  localTrackAudioUrl,
+  localTrackCoverUrl,
   toLocalTrackId,
 } from "./localTrackIds";
 export {
   localRecordToTrack,
   type LocalImportResult,
+  type LocalLibraryUsage,
   type LocalTrackRecord,
 } from "./localTrack";
-export {
-  LOCAL_AUDIO_EXTENSIONS,
-  audioExtension,
-  hashAudioFile,
-  importAudioFile,
-  isAudioFile,
-  mimeTypeFor,
-  namesFromFileName,
-  readAudioTags,
-} from "./localMetadata";

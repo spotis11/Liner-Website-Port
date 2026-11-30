@@ -61,12 +61,9 @@ export interface SessionState {
   audioQuality: AudioQuality;
   miniPlayerStyle: MiniPlayerStyle;
   accentVariant: AccentVariant;
+  audioOutputDeviceId: string;
   pauseOnDeviceChange: boolean;
   autoplaySimilar: boolean;
-  hoverPreview: boolean;
-  soundcloudFallback: boolean;
-  /** Spotify-style cross-tab miniplayer (Document PiP) master switch. */
-  miniPlayerEnabled: boolean;
   trackDoubleClickBehavior: TrackDoubleClickBehavior;
   defaultPlaybackContext: DefaultPlaybackContext;
   fullscreen: boolean;
@@ -122,11 +119,9 @@ export interface PlayerStore extends PlayerState {
   setAudioQuality: (quality: AudioQuality) => void;
   setMiniPlayerStyle: (style: MiniPlayerStyle) => void;
   setAccentVariant: (variant: AccentVariant) => void;
+  setAudioOutputDeviceId: (deviceId: string) => void;
   setPauseOnDeviceChange: (value: boolean) => void;
   setAutoplaySimilar: (value: boolean) => void;
-  setHoverPreview: (value: boolean) => void;
-  setSoundcloudFallback: (value: boolean) => void;
-  setMiniPlayerEnabled: (value: boolean) => void;
   setTrackDoubleClickBehavior: (value: TrackDoubleClickBehavior) => void;
   setDefaultPlaybackContext: (value: DefaultPlaybackContext) => void;
   setFullscreen: (value: boolean) => void;
@@ -197,11 +192,9 @@ export const usePlayerStore = create<PlayerStore>()(
       audioQuality: "high",
       miniPlayerStyle: "default",
       accentVariant: "default",
+      audioOutputDeviceId: "default",
       pauseOnDeviceChange: true,
       autoplaySimilar: true,
-      hoverPreview: true,
-      soundcloudFallback: true,
-      miniPlayerEnabled: true,
       trackDoubleClickBehavior: "play",
       defaultPlaybackContext: "resume",
       fullscreen: false,
@@ -244,15 +237,12 @@ export const usePlayerStore = create<PlayerStore>()(
         set({ miniPlayerStyle }),
       setAccentVariant: (accentVariant: AccentVariant) =>
         set({ accentVariant }),
+      setAudioOutputDeviceId: (audioOutputDeviceId: string) =>
+        set({ audioOutputDeviceId: audioOutputDeviceId || "default" }),
       setPauseOnDeviceChange: (pauseOnDeviceChange: boolean) =>
         set({ pauseOnDeviceChange }),
       setAutoplaySimilar: (autoplaySimilar: boolean) =>
         set({ autoplaySimilar }),
-      setHoverPreview: (hoverPreview: boolean) => set({ hoverPreview }),
-      setSoundcloudFallback: (soundcloudFallback: boolean) =>
-        set({ soundcloudFallback }),
-      setMiniPlayerEnabled: (miniPlayerEnabled: boolean) =>
-        set({ miniPlayerEnabled }),
       setTrackDoubleClickBehavior: (
         trackDoubleClickBehavior: TrackDoubleClickBehavior,
       ) => set({ trackDoubleClickBehavior }),
@@ -374,15 +364,6 @@ export const usePlayerStore = create<PlayerStore>()(
           if (typeof state.isReverbEnabled !== "boolean") {
             state.isReverbEnabled = false;
           }
-          if (typeof state.hoverPreview !== "boolean") {
-            state.hoverPreview = true;
-          }
-          if (typeof state.soundcloudFallback !== "boolean") {
-            state.soundcloudFallback = true;
-          }
-          if (typeof state.miniPlayerEnabled !== "boolean") {
-            state.miniPlayerEnabled = true;
-          }
           if (
             typeof state.reverbLevel !== "number" ||
             isNaN(state.reverbLevel)
@@ -416,11 +397,9 @@ export const usePlayerStore = create<PlayerStore>()(
         audioQuality: state.audioQuality,
         miniPlayerStyle: state.miniPlayerStyle,
         accentVariant: state.accentVariant,
+        audioOutputDeviceId: state.audioOutputDeviceId,
         pauseOnDeviceChange: state.pauseOnDeviceChange,
         autoplaySimilar: state.autoplaySimilar,
-        hoverPreview: state.hoverPreview,
-        soundcloudFallback: state.soundcloudFallback,
-        miniPlayerEnabled: state.miniPlayerEnabled,
         trackDoubleClickBehavior: state.trackDoubleClickBehavior,
         defaultPlaybackContext: state.defaultPlaybackContext,
         playbackRate: state.playbackRate,

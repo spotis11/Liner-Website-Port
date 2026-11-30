@@ -16,55 +16,69 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("toClientTrack", () => {
-  it("maps backend track properly", () => {
-    const backend = {
+  it("maps an api track", () => {
+    const c1 = toClientTrack({
       id: "4IbRT6Vfl_U",
       title: "One Dance",
       artists: [{ id: "UCECJhbsxgI5hWFz8EU0TY-g", name: "Drake" }],
       durationMs: 227000,
-    };
-    const c1 = toClientTrack(backend);
+      cover: { url: "https://i.ytimg.com/a.jpg", width: null, height: null },
+    });
     expect(c1.artistId).toBe("UCECJhbsxgI5hWFz8EU0TY-g");
     expect(c1.artistList).toEqual([
       { id: "UCECJhbsxgI5hWFz8EU0TY-g", name: "Drake" },
     ]);
     expect(c1.artists).toBe("Drake");
-
-    const c2 = toClientTrack(c1);
-    expect(c2.artistId).toBe("UCECJhbsxgI5hWFz8EU0TY-g");
-    expect(c2.artistList).toEqual([
-      { id: "UCECJhbsxgI5hWFz8EU0TY-g", name: "Drake" },
-    ]);
-    expect(c2.artists).toBe("Drake");
+    expect(c1.coverUrl).toBe("https://i.ytimg.com/a.jpg");
+    expect(c1.durationMs).toBe(227000);
   });
 
-  it("handles track with singular artist or comma-separated string", () => {
-    const t1 = toClientTrack({
-      id: "1",
-      title: "Test",
-      artist: { id: "art1", name: "Solo Artist" },
+  it("renders unknown artist ids and durations gracefully", () => {
+    const t = toClientTrack({
+      id: "sc:123",
+      title: "Test 2",
+      artists: [
+        { id: null, name: "Artist A" },
+        { id: "idB", name: "Artist B" },
+      ],
+      durationMs: null,
     });
-    expect(t1.artistId).toBe("art1");
-    expect(t1.artistList).toEqual([{ id: "art1", name: "Solo Artist" }]);
-    expect(t1.artists).toBe("Solo Artist");
+    expect(t.artists).toBe("Artist A, Artist B");
+    expect(t.artistId).toBe("idB");
+    expect(t.artistList).toEqual([
+      { id: "", name: "Artist A" },
+      { id: "idB", name: "Artist B" },
+    ]);
+    expect(t.durationMs).toBe(0);
+    expect(t.coverUrl).toBe("");
+  });
+
+  it("handles string or non-array artists gracefully without throwing", () => {
+    const t1 = toClientTrack({
+      id: "track1",
+      title: "Song 1",
+      artists: "greyrock, Sqwore" as any,
+      durationMs: 140000,
+    });
+    expect(t1.artists).toBe("greyrock, Sqwore");
+    expect(t1.artistList).toEqual([{ id: "", name: "greyrock, Sqwore" }]);
 
     const t2 = toClientTrack({
-      id: "2",
-      title: "Test 2",
-      artists: "Artist A, Artist B",
-      artistId: "idA",
+      id: "track2",
+      title: "Song 2",
+      artists: null as any,
+      durationMs: 120000,
     });
-    expect(t2.artistId).toBe("idA");
-    expect(t2.artistList).toEqual([
-      { id: "idA", name: "Artist A" },
-      { id: "", name: "Artist B" },
-    ]);
+    expect(t2.artists).toBe("");
+    expect(t2.artistList).toBeUndefined();
   });
 
   it("maps album metadata when present", () => {
     const t = toClientTrack({
-      id: "track1",
+      id: "track1abcde",
       title: "Come Together",
+      artists: [{ id: null, name: "The Beatles" }],
+      durationMs: null,
       album: { id: "alb1", title: "Abbey Road" },
     });
     expect(t.album).toEqual({ id: "alb1", title: "Abbey Road" });
@@ -118,9 +132,10 @@ describe("toClientTrack", () => {
       root.unmount();
     });
     document.body.removeChild(container);
-  });
+    // the first test pays for the cold import of the artist link graph
+  }, 20_000);
 
-  it("shows the name as plain text when artistId is absent", async () => {
+  async function renderArtistLink(name: string) {
     const { createRoot } = await import("react-dom/client");
     const { default: ArtistLink } =
       await import("../../features/artist/ui/ArtistLink");
@@ -130,11 +145,10 @@ describe("toClientTrack", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-
-    let currentLocation = "";
+    const location = { current: "" };
     function LocationProbe() {
-      const location = (require("react-router-dom") as any).useLocation();
-      currentLocation = location.pathname + location.search;
+      const current = (require("react-router-dom") as any).useLocation();
+      location.current = current.pathname + current.search;
       return null;
     }
 
@@ -144,26 +158,59 @@ describe("toClientTrack", () => {
           MemoryRouter,
           { initialEntries: ["/"] },
           React.createElement(LocationProbe, null),
-          React.createElement(ArtistLink, {
-            name: "The Beatles",
-          }),
+          React.createElement(ArtistLink, { name }),
         ),
       );
     });
 
-    expect(container.querySelector("[role='button']")).toBeNull();
-    expect(container.textContent).toBe("The Beatles");
+    const click = async () => {
+      const button = container.querySelector("[role='button']") as HTMLElement;
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+    const cleanup = async () => {
+      await act(async () => {
+        root.unmount();
+      });
+      document.body.removeChild(container);
+    };
+    return { container, location, click, cleanup };
+  }
 
-    const text = container.querySelector("span span span") as HTMLElement;
-    await act(async () => {
-      text.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  it("resolves the artist by name when artistId is absent", async () => {
+    const { api } = await import("./api");
+    const search = vi.spyOn(api, "search").mockResolvedValue({
+      items: [
+        { type: "artist", id: "UCtribute", name: "The Beatles Tribute" },
+        { type: "artist", id: "UCbeatles", name: "the beatles" },
+      ],
     });
 
-    expect(currentLocation).toBe("/");
+    const view = await renderArtistLink("The Beatles");
+    expect(view.container.querySelector("[role='button']")?.textContent).toBe(
+      "The Beatles",
+    );
 
-    await act(async () => {
-      root.unmount();
-    });
-    document.body.removeChild(container);
+    await view.click();
+
+    expect(search).toHaveBeenCalledWith("The Beatles", "artist");
+    expect(view.location.current).toBe("/artist?id=UCbeatles");
+    await view.cleanup();
+    search.mockRestore();
+  });
+
+  it("falls back to plain text when no artist matches the name", async () => {
+    const { api } = await import("./api");
+    const search = vi.spyOn(api, "search").mockResolvedValue({ items: [] });
+
+    const view = await renderArtistLink("Nobody Known");
+    await view.click();
+
+    expect(view.location.current).toBe("/");
+    expect(view.container.querySelector("[role='button']")).toBeNull();
+    expect(view.container.textContent).toBe("Nobody Known");
+    await view.cleanup();
+    search.mockRestore();
   });
 });

@@ -17,12 +17,7 @@ interface BlockRun extends Run {
   tokens: LyricToken[];
 }
 
-function blockRuns(
-  tokens: LyricToken[],
-  font: string,
-  measure: TextMeasure,
-  spreadPx = 0,
-) {
+function blockRuns(tokens: LyricToken[], font: string, measure: TextMeasure) {
   const runs: BlockRun[] = [];
   let pendingSpace = "";
   for (const item of groupTokens(tokens)) {
@@ -31,8 +26,7 @@ function blockRuns(
       continue;
     }
     if (runs.length > 0 && pendingSpace) {
-      // word-group gap: one space plus the style's spread padding
-      const width = measure.width(font, " ") + spreadPx;
+      const width = measure.width(font, " ");
       runs.push({ width, inkWidth: 0, breakAfter: true, tokens: [] });
     }
     pendingSpace = "";
@@ -57,9 +51,8 @@ export function layoutBlock(
   measure: TextMeasure,
   frame: BlockFrame,
   baselineAt: (row: number) => number,
-  spreadPx = 0,
 ): PlacedBlock {
-  const runs = blockRuns(tokens, font, measure, spreadPx);
+  const runs = blockRuns(tokens, font, measure);
   const placed = wrapRuns(runs, frame.width);
   const extents = rowExtents(runs, placed);
   const align = line.rtl && line.align === "start" ? "end" : line.align;

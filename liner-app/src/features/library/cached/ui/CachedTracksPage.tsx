@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PlayFill, Refresh2Line } from "@mingcute/react";
+import PlayIcon from "@/shared/ui/PlayIcon";
+import { Refresh2Line } from "@mingcute/react";
 import { LuShuffle, LuTrash2 } from "react-icons/lu";
 import { playerEngine } from "@/features/player";
-import { useClassicSurfaces } from "@/features/settings/store/customizationStore";
 import { useTranslation } from "@/languages";
-import { cn, usePageBackdrop } from "@/shared/lib";
-import cachedSongsCover from "@/assets/cached-songs-cover.svg";
+import { usePageBackdrop } from "@/shared/lib";
+import { useCachedCover } from "../../hooks/useLikesCover";
 import {
   EntityHero,
   HERO_BUTTON_CLASS,
-  HERO_CHIP_CLASS,
+  HeroMeta,
   HERO_GLASS_BUTTON_CLASS,
   HERO_GLASS_CLASS,
   HeroSubtitle,
   HERO_TITLE_CLASS,
+  ListPanel,
 } from "@/shared/ui";
 import Button from "@/shared/ui/Button";
 import {
@@ -31,16 +32,16 @@ import CachedSongsCover from "./CachedSongsCover";
 import CachedTrackList from "./CachedTrackList";
 
 const PAGE_KEY = "cached";
-const INTER = { fontFamily: "var(--font-inter), sans-serif" };
+const SANS_FONT = { fontFamily: "var(--font-sf)" };
 
 export default function CachedTracksPage() {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const classicSurfaces = useClassicSurfaces();
   const items = useCachedTracksStore((state) => state.items);
   const loaded = useCachedTracksStore((state) => state.loaded);
   const load = useCachedTracksStore((state) => state.load);
   const [clearing, setClearing] = useState(false);
+  const cachedSongsCover = useCachedCover();
   usePageBackdrop(cachedSongsCover);
 
   useEffect(() => {
@@ -101,7 +102,7 @@ export default function CachedTracksPage() {
         data-no-window-drag
         className="relative z-10 box-border flex h-full w-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-(--page-inset-top) pb-(--page-inset-bottom)"
       >
-        <div className="shrink-0 pl-[16px] pr-[12px] pt-[8px]">
+        <div className="shrink-0 px-[24px] pt-[16px]">
           <EntityHero
             cover={<CachedSongsCover className="absolute inset-0" />}
             title={
@@ -109,18 +110,12 @@ export default function CachedTracksPage() {
             }
             subtitle={<HeroSubtitle text={t("library.cached.subtitle")} />}
             meta={
-              <div className={HERO_CHIP_CLASS}>
-                <span>{t("common.songs", { count: tracks.length })}</span>
-                {!empty && (
-                  <>
-                    <span
-                      className="h-[3px] w-[3px] shrink-0 rounded-full bg-text-secondary/50"
-                      aria-hidden
-                    />
-                    <span>{formatStorageBytes(totalBytes)}</span>
-                  </>
-                )}
-              </div>
+              <HeroMeta
+                items={[
+                  t("common.songs", { count: tracks.length }),
+                  !empty && formatStorageBytes(totalBytes),
+                ]}
+              />
             }
             actions={
               <>
@@ -130,7 +125,7 @@ export default function CachedTracksPage() {
                   disabled={empty}
                   className={`${HERO_BUTTON_CLASS} px-[22px]`}
                 >
-                  <PlayFill size={16} />
+                  <PlayIcon size={16} />
                   <span>{t("common.play_all")}</span>
                 </Button>
                 <Button
@@ -171,27 +166,18 @@ export default function CachedTracksPage() {
           />
         </div>
 
-        <div
-          className={cn(
-            "mx-[4px] mt-[20px] shrink-0 grow overflow-hidden rounded-t-[14px] bg-black/[0.03] px-[8px] pt-[8px] dark:bg-white/[0.04]",
-            !classicSurfaces && "backdrop-blur-xl",
-          )}
-          style={{
-            marginBottom: "calc(var(--page-inset-bottom) * -1)",
-            paddingBottom: "calc(var(--page-inset-bottom) + 16px)",
-          }}
-        >
+        <ListPanel>
           {!loaded ? null : empty ? (
             <div
               className="flex min-h-[50vh] flex-col items-center justify-center gap-[14px] text-center"
-              style={INTER}
+              style={SANS_FONT}
             >
               <Refresh2Line size={40} className="text-border-alpha-33" />
               <div className="flex flex-col gap-[4px]">
-                <p className="m-0 text-[15px] font-[500] text-text-primary">
+                <p className="m-0 text-title font-[500] text-text-primary">
                   {t("library.cached.empty_title")}
                 </p>
-                <p className="m-0 max-w-[360px] text-[13px] text-text-tertiary">
+                <p className="m-0 max-w-[360px] text-body text-text-tertiary">
                   {t("library.cached.empty_subtitle")}
                 </p>
               </div>
@@ -209,7 +195,7 @@ export default function CachedTracksPage() {
               scrollRef={scrollRef}
             />
           )}
-        </div>
+        </ListPanel>
       </div>
     </div>
   );

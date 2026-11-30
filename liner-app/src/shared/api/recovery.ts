@@ -1,5 +1,8 @@
 import type { AuthTokens, AuthUser } from "../contracts";
 
+/** Website sessions carry the durable recovery credential next to the tokens. */
+type RecoverySession = AuthTokens & { recoveryToken?: string };
+
 /**
  * Client half of the account-recovery protocol — the permanent fix for the
  * recurring "logged out and told to create an account" cycle.
@@ -82,7 +85,7 @@ export function clearRecoveryBundle(): void {
  * it may safely refresh the PROFILE of an existing bundle (same account id),
  * keeping the avatar/settings current for a future rebuild.
  */
-export function rememberRecovery(tokens: AuthTokens | null): void {
+export function rememberRecovery(tokens: RecoverySession | null): void {
   if (!tokens?.user?.id) return;
   const existing = readBundle();
   const token = tokens.recoveryToken || existing?.recoveryToken;

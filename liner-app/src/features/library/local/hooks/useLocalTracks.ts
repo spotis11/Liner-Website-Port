@@ -13,5 +13,6 @@ export function useLocalTracks() {
   return {
     tracks,
     isLoading: loadState === "idle" || loadState === "loading",
+    isAvailable: loadState !== "unavailable",
   };
 }

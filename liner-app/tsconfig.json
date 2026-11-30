@@ -16,13 +16,12 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "@classic/*": ["./src-classic/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": [
     "src",
-    "src-classic",
+    "packages",
     "electron",
     "vite.config.ts",
     "vite.csp.ts",

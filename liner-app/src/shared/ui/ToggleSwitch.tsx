@@ -7,12 +7,6 @@ export interface ToggleSwitchProps {
   disabled?: boolean;
 }
 
-/**
- * Compact pill switch matching evi.wtf's toggle (their exact spec: 44x26
- * track, 20px thumb inset 3px, 18px travel, track color cross-fades over
- * 200ms while the thumb slides). Replaces Google's M3 md-switch.
- * Checked track uses the Liner accent so the branding stays ours.
- */
 export function ToggleSwitch({
   checked,
   onChange,
@@ -28,22 +22,36 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
       className={cn(
-        "relative inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer rounded-full border-0 p-0 outline-none select-none",
-        "transition-colors duration-200",
+        "group relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full border-0 p-0 select-none outline-none",
+        "transition-colors duration-200 ease-out",
         "focus-visible:ring-2 focus-visible:ring-text-primary/25 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary",
+        // light: the deeper pistachio under a white knob; dark: the pale one under a dark knob
         checked
-          ? "bg-accent-primary hover:bg-accent-primary/90"
-          : "bg-black/[0.12] hover:bg-black/[0.18] dark:bg-white/[0.14] dark:hover:bg-white/[0.2]",
-        disabled && "cursor-not-allowed opacity-40",
+          ? "bg-accent-brand-text dark:bg-accent-brand"
+          : "bg-black/[0.1] dark:bg-white/[0.1]",
+        disabled
+          ? "cursor-not-allowed opacity-40"
+          : cn(
+              "cursor-pointer",
+              checked
+                ? "hover:opacity-90"
+                : "hover:bg-black/[0.14] dark:hover:bg-white/[0.14]",
+            ),
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "absolute left-[3px] top-[3px] block h-5 w-5 rounded-full bg-white",
-          "shadow-[0_1px_3px_rgba(0,0,0,0.35)]",
-          "transition-transform duration-200 ease-out",
-          checked && "translate-x-[18px]",
+          "absolute inset-y-0 my-auto h-[18px] w-[18px] rounded-full",
+          "transition-[left,width,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.34,1.3,0.64,1)]",
+          !disabled && "group-active:w-[22px]",
+          checked
+            ? cn(
+                // dark theme: a dark knob, white would vanish on the pale pistachio track
+                "left-[18px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.2)] dark:bg-btn-primary-text",
+                !disabled && "group-active:left-[14px]",
+              )
+            : "left-[2px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] dark:bg-white/50 dark:shadow-none",
         )}
       />
     </button>

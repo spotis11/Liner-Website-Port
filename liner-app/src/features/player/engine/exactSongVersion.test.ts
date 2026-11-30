@@ -49,16 +49,14 @@ describe("findExactSongVersion", () => {
   });
 
   it.each([
+    ["a different title", song({ title: "DNA. (Live)" })],
     [
       "another artist with the same name",
       song({ artists: [{ id: "UCother", name: "Kendrick Lamar" }] }),
     ],
     ["a length more than 2 seconds off", song({ durationMs: 189_000 })],
     ["the album row itself", song({ id: "NLZRYQMLDW4" })],
-    [
-      "a video result",
-      { ...song(), type: "video" } as unknown as SearchResult,
-    ],
+    ["a video result", { ...song(), type: "video" } as unknown as SearchResult],
   ])("rejects %s", async (_label, candidate) => {
     searchRaw.mockResolvedValue([candidate]);
     await expect(

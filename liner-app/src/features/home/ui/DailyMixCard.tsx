@@ -23,11 +23,7 @@ function DailyMixCard({ mix, index }: DailyMixCardProps) {
     handleClick,
   } = useDailyMixActions(mix);
 
-  const subtitleText =
-    (mix.clusterArtists && mix.clusterArtists.length > 0
-      ? mix.clusterArtists.join(", ")
-      : // some upstream mix descriptions carry stringified objects
-        mix.description?.replace(/\[object Object\],?\s*/g, "")) || "";
+  const subtitleText = mix.clusterArtists.join(", ");
 
   const mixNumber = mix.title.match(/\d+/)?.[0] ?? String((index ?? 0) + 1);
 

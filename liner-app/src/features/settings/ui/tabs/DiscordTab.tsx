@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "@/languages";
 import {
   DiscordAccountCard,
-  DiscordWebConnect,
   useDiscordSettingsStore,
   type DiscordStatusDisplayType,
 } from "@/features/discord";
@@ -14,7 +13,6 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
   const [mounted, setMounted] = useState(false);
 
   const enabled = useDiscordSettingsStore((s) => s.enabled);
-  const setEnabled = useDiscordSettingsStore((s) => s.setEnabled);
 
   const statusDisplayType = useDiscordSettingsStore((s) => s.statusDisplayType);
   const setStatusDisplayType = useDiscordSettingsStore(
@@ -51,29 +49,16 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
     setMounted(true);
   }, []);
 
-  // Web build: no Electron IPC — Discord RPC runs through the gateway ("self bot") client
-  const isWeb = typeof window !== "undefined" && !window.linerElectron;
-
   return (
     <div className="flex flex-col gap-[28px]">
-      {!searchQuery?.trim() && <DiscordAccountCard />}
-
-      {isWeb && !searchQuery?.trim() && <DiscordWebConnect />}
-
-      {/* Main enable switch */}
-      <SettingSection>
-        <SettingRow
-          title={t("settings.discord.enable.title") || "Rich Presence"}
-          description={
-            t("settings.discord.enable.description") ||
-            "Broadcast your active music playback to your Discord profile."
-          }
-          titleKey="settings.discord.enable.title"
-          descKey="settings.discord.enable.description"
-          searchQuery={searchQuery}
-          control={<ToggleSwitch checked={enabled} onChange={setEnabled} />}
-        />
-      </SettingSection>
+      <div className="flex flex-col gap-[8px] empty:hidden">
+        <DiscordAccountCard searchQuery={searchQuery} />
+        {!searchQuery?.trim() ? (
+          <p className="m-0 px-[2px] text-caption leading-[17px] text-text-tertiary">
+            {t("settings.discord.link.note_account")}
+          </p>
+        ) : null}
+      </div>
 
       {/* Display Options */}
       <SettingSection
@@ -220,14 +205,15 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
         />
       </SettingSection>
 
-      {/* Profile Buttons (desktop IPC only — the Discord gateway drops button payloads) */}
-      {!isWeb && (
-        <SettingSection label={t("settings.discord.section_buttons") || "Profile Buttons"}>
+      {/* Profile Buttons */}
+      <SettingSection
+        label={t("settings.discord.section_buttons") || "Profile buttons"}
+      >
         {/* Listen on Liner button */}
         <SettingRow
           title={
             t("settings.discord.show_button.title") ||
-            "'Listen on Liner' Button"
+            "“Listen on Liner” button"
           }
           description={
             t("settings.discord.show_button.description") ||
@@ -249,7 +235,7 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
         <SettingRow
           title={
             t("settings.discord.show_download_button.title") ||
-            "'Download Liner' Button"
+            "“Download Liner” button"
           }
           description={
             t("settings.discord.show_download_button.description") ||
@@ -266,8 +252,7 @@ export function DiscordTab({ searchQuery }: { searchQuery?: string }) {
             />
           }
         />
-        </SettingSection>
-      )}
+      </SettingSection>
     </div>
   );
 }

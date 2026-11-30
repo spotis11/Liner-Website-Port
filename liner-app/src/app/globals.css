@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter/opsz.css";
 @import "@fontsource-variable/inter/opsz-italic.css";
+@import "@fontsource-variable/pixelify-sans";
+@import "@fontsource-variable/playfair/wght-italic.css";
+@import "@fontsource/libre-barcode-128-text";
+@import "@fontsource/rubik-broken-fax";
+@import "@fontsource/comic-neue/400.css";
 
 /* SF Pro variable cut to Latin, Cyrillic and punctuation, width pinned to
    100; weight 1-1000 and optical size 17-28 stay, so text sizes get the Text
@@ -13,16 +18,33 @@
   font-display: swap;
 }
 
+@property --fade-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 14px;
+}
+@property --fade-t {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-b {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *, .dark, .dark *));
 
 :root {
   --login-backdrop: #141417;
   --login-glow: #4b5272;
   --login-glow-secondary: #3f4560;
-  /* evi-flavored doodle accents (new login art); lime doubles as the
-     squiggle/sparks color, orange the asterisk */
-  --doodle-lime: #cdf03c;
-  --doodle-orange: #eda63c;
   --bg-canvas: #e4e4e7;
   --bg-surface: #ffffff;
   --bg-primary: #f5f5f7;
@@ -44,16 +66,18 @@
   --text-secondary: rgba(0, 0, 0, 0.65);
   --text-tertiary: rgba(0, 0, 0, 0.45);
 
-  /* evi-flavored accents: neon lime main, doodle orange secondary */
-  --accent-primary: #8aab10;
-  --accent-secondary: rgba(138, 171, 16, 0.8);
-  --accent-tertiary: rgba(138, 171, 16, 0.6);
-  --accent-warning: #b06f10;
-  --doodle-lime: #7d9c0d;
-  --doodle-orange: #d08a1d;
+  --accent-primary: #ff3b3b;
+  --accent-secondary: #ff5c5c;
+  --accent-tertiary: #ff7d7d;
+  --accent-warning: #d97706;
 
-  --btn-primary-bg: #18181b;
-  --btn-primary-text: #ffffff;
+  /* the logo's pistachio, deeper on light so fills stand out from the white surfaces;
+     brand-text is the deep shade for the logo, icons and text */
+  --accent-brand: #c4e8a8;
+  --accent-brand-text: #86b864;
+
+  --btn-primary-bg: var(--accent-brand);
+  --btn-primary-text: #10140d;
 
   /* design tokens, see docs/DESIGN.md */
   --fill-subtle: rgba(0, 0, 0, 0.03);
@@ -70,8 +94,6 @@
 
 :root[data-theme="light"],
 :root.light {
-  --doodle-lime: #7d9c0d;
-  --doodle-orange: #d08a1d;
   --bg-canvas: #e4e4e7;
   --bg-surface: #ffffff;
   --bg-primary: #f5f5f7;
@@ -93,16 +115,17 @@
   --text-secondary: rgba(0, 0, 0, 0.65);
   --text-tertiary: rgba(0, 0, 0, 0.45);
 
-  /* evi-flavored accents: neon lime main, doodle orange secondary */
-  --accent-primary: #8aab10;
-  --accent-secondary: rgba(138, 171, 16, 0.8);
-  --accent-tertiary: rgba(138, 171, 16, 0.6);
-  --accent-warning: #b06f10;
-  --doodle-lime: #7d9c0d;
-  --doodle-orange: #d08a1d;
+  --accent-primary: #ff3b3b;
+  --accent-secondary: #ff5c5c;
+  --accent-tertiary: #ff7d7d;
+  --accent-warning: #d97706;
 
-  --btn-primary-bg: #18181b;
-  --btn-primary-text: #ffffff;
+  /* the logo's pistachio, deeper on light (see :root) */
+  --accent-brand: #c4e8a8;
+  --accent-brand-text: #86b864;
+
+  --btn-primary-bg: var(--accent-brand);
+  --btn-primary-text: #10140d;
 
   /* design tokens, see docs/DESIGN.md */
   --fill-subtle: rgba(0, 0, 0, 0.03);
@@ -114,49 +137,48 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not(.light) {
-    /* evi dark: near-black canvas, hairline borders, neon lime accent */
-    --bg-canvas: #0c0c0e;
-    --bg-surface: #131316;
-    --bg-primary: #0c0c0e;
-    --bg-elevated: #17171b;
-    --bg-panel: #1a1a1f;
-    --bg-overlay: rgba(14, 14, 17, 0.96);
-    --bg-toolbox: rgba(255, 255, 255, 0.05);
+    --bg-canvas: #000000;
+    --bg-surface: #0a0a0a;
+    --bg-primary: #0a0a0a;
+    --bg-elevated: #141414;
+    --bg-panel: #1a1a1a;
+    --bg-overlay: rgba(10, 10, 10, 0.96);
+    --bg-toolbox: rgba(255, 255, 255, 0.04);
     --bg-toolbox-active: rgba(255, 255, 255, 0.09);
-    --bg-glass: rgba(255, 255, 255, 0.05);
+    --bg-glass: rgba(70, 70, 70, 0.2);
     --border-toolbox-divider: rgba(255, 255, 255, 0.1);
 
-    --border-primary: #232329;
-    --border-secondary: #292931;
-    --border-tertiary: #33333c;
-    --border-white-alpha-14: rgba(255, 255, 255, 0.07);
-    --border-white-alpha-33: rgba(255, 255, 255, 0.16);
+    --border-primary: #1a1a1a;
+    --border-secondary: #1d1f23;
+    --border-tertiary: #1e2024;
+    --border-white-alpha-14: rgba(
+      255,
+      255,
+      255,
+      0.08
+    ); /* #FFFFFF14 mapping approximated to rgba */
+    --border-white-alpha-33: rgba(255, 255, 255, 0.2); /* #FFFFFF33 */
 
-    --text-primary: #f4f4f5;
-    --text-secondary: rgba(244, 244, 245, 0.62);
-    --text-tertiary: rgba(244, 244, 245, 0.42);
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.7);
+    --text-tertiary: rgba(255, 255, 255, 0.45);
 
-    --accent-primary: #cdf03c;
-    --accent-secondary: rgba(205, 240, 60, 0.85);
-    --accent-tertiary: rgba(205, 240, 60, 0.65);
-    --accent-warning: #eda63c;
-    --doodle-lime: #cdf03c;
-    --doodle-orange: #eda63c;
+    --accent-primary: #ff4d4d;
+    --accent-secondary: #ff8a8a;
+    --accent-tertiary: #ff9b9b;
+    --accent-warning: #ffde9e;
 
-    --btn-primary-bg: #ffffff;
-    --btn-primary-text: #0c0c0e;
+    --accent-brand: #dcf4ca;
+    --accent-brand-text: #dcf4ca;
+
+    --btn-primary-bg: var(--accent-brand);
+    --btn-primary-text: #10140d;
 
     --fill-subtle: rgba(255, 255, 255, 0.04);
-    --fill: rgba(255, 255, 255, 0.06);
-    --fill-hover: rgba(255, 255, 255, 0.09);
-    --fill-strong: rgba(255, 255, 255, 0.13);
-    --surface-glass: rgba(19, 19, 22, 0.95);
-    --glass-pill-bg: rgba(255, 255, 255, 0.06);
-    --glass-pill-bg-hover: rgba(255, 255, 255, 0.1);
-
-    --login-backdrop: #0c0c0e;
-    --login-glow: #cdf03c;
-    --login-glow-secondary: #532654;
+    --fill: rgba(255, 255, 255, 0.07);
+    --fill-hover: rgba(255, 255, 255, 0.1);
+    --fill-strong: rgba(255, 255, 255, 0.14);
+    --surface-glass: rgba(22, 22, 24, 0.9);
   }
 }
 
@@ -164,49 +186,43 @@
 :root.dark,
 [data-theme="dark"],
 .dark {
-  /* evi dark: near-black canvas, hairline borders, neon lime accent */
-  --bg-canvas: #0c0c0e;
-  --bg-surface: #131316;
-  --bg-primary: #0c0c0e;
-  --bg-elevated: #17171b;
-  --bg-panel: #1a1a1f;
-  --bg-overlay: rgba(14, 14, 17, 0.96);
-  --bg-toolbox: rgba(255, 255, 255, 0.05);
+  --bg-canvas: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-primary: #0a0a0a;
+  --bg-elevated: #141414;
+  --bg-panel: #1a1a1a;
+  --bg-overlay: rgba(10, 10, 10, 0.96);
+  --bg-toolbox: rgba(255, 255, 255, 0.04);
   --bg-toolbox-active: rgba(255, 255, 255, 0.09);
-  --bg-glass: rgba(255, 255, 255, 0.05);
+  --bg-glass: rgba(70, 70, 70, 0.2);
   --border-toolbox-divider: rgba(255, 255, 255, 0.1);
 
-  --border-primary: #232329;
-  --border-secondary: #292931;
-  --border-tertiary: #33333c;
-  --border-white-alpha-14: rgba(255, 255, 255, 0.07);
-  --border-white-alpha-33: rgba(255, 255, 255, 0.16);
+  --border-primary: #1a1a1a;
+  --border-secondary: #1d1f23;
+  --border-tertiary: #1e2024;
+  --border-white-alpha-14: rgba(255, 255, 255, 0.08);
+  --border-white-alpha-33: rgba(255, 255, 255, 0.2);
 
-  --text-primary: #f4f4f5;
-  --text-secondary: rgba(244, 244, 245, 0.62);
-  --text-tertiary: rgba(244, 244, 245, 0.42);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.7);
+  --text-tertiary: rgba(255, 255, 255, 0.45);
 
-  --accent-primary: #cdf03c;
-  --accent-secondary: rgba(205, 240, 60, 0.85);
-  --accent-tertiary: rgba(205, 240, 60, 0.65);
-  --accent-warning: #eda63c;
-  --doodle-lime: #cdf03c;
-  --doodle-orange: #eda63c;
+  --accent-primary: #ff4d4d;
+  --accent-secondary: #ff8a8a;
+  --accent-tertiary: #ff9b9b;
+  --accent-warning: #ffde9e;
 
-  --btn-primary-bg: #ffffff;
-  --btn-primary-text: #0c0c0e;
+  --accent-brand: #dcf4ca;
+  --accent-brand-text: #dcf4ca;
+
+  --btn-primary-bg: var(--accent-brand);
+  --btn-primary-text: #10140d;
 
   --fill-subtle: rgba(255, 255, 255, 0.04);
-  --fill: rgba(255, 255, 255, 0.06);
-  --fill-hover: rgba(255, 255, 255, 0.09);
-  --fill-strong: rgba(255, 255, 255, 0.13);
-  --surface-glass: rgba(19, 19, 22, 0.95);
-  --glass-pill-bg: rgba(255, 255, 255, 0.06);
-  --glass-pill-bg-hover: rgba(255, 255, 255, 0.1);
-
-  --login-backdrop: #0c0c0e;
-  --login-glow: #cdf03c;
-  --login-glow-secondary: #532654;
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-hover: rgba(255, 255, 255, 0.1);
+  --fill-strong: rgba(255, 255, 255, 0.14);
+  --surface-glass: rgba(22, 22, 24, 0.9);
 }
 
 @theme inline {
@@ -235,8 +251,8 @@
   --color-accent-secondary: var(--accent-secondary);
   --color-accent-tertiary: var(--accent-tertiary);
   --color-accent-warning: var(--accent-warning);
-  --color-doodle-lime: var(--doodle-lime);
-  --color-doodle-orange: var(--doodle-orange);
+  --color-accent-brand: var(--accent-brand);
+  --color-accent-brand-text: var(--accent-brand-text);
 
   --color-btn-primary-bg: var(--btn-primary-bg);
   --color-btn-primary-text: var(--btn-primary-text);
@@ -250,17 +266,15 @@
   --color-login-backdrop: var(--login-backdrop);
   --color-login-glow: var(--login-glow);
   --color-login-glow-secondary: var(--login-glow-secondary);
-  --color-doodle-lime: var(--doodle-lime);
-  --color-doodle-orange: var(--doodle-orange);
 
   /* legacy steps still in use; new code takes control / item / panel */
   --radius-xs: var(--radius-xs);
   --radius-lg: var(--radius-lg);
   --radius-2xl: var(--radius-2xl);
   --radius-3xl: var(--radius-3xl);
-  --radius-control: 10px;
-  --radius-item: 14px;
-  --radius-panel: 24px;
+  --radius-control: 8px;
+  --radius-item: 12px;
+  --radius-panel: 20px;
 
   --text-caption: 12px;
   --text-body: 13px;
@@ -271,6 +285,12 @@
   --font-sans: var(--font-sf);
   --font-mono: var(--font-geist-mono);
   --font-montserrat: var(--font-montserrat-family);
+  --font-medeo-pixel: "Medeo Pixel", "Pixelify Sans Variable", monospace;
+  --font-pixelify: "Pixelify Sans Variable", monospace;
+  --font-playfair: "Playfair Variable", serif;
+  --font-barcode: "Libre Barcode 128 Text", monospace;
+  --font-broken-fax: "Rubik Broken Fax", sans-serif;
+  --font-comic: "Comic Sans MS", "Comic Neue", cursive;
 }
 
 .font-roboto-flex-heading {
@@ -426,110 +446,6 @@ img {
 }
 :root[data-theme="dark"] .theme-logo {
   filter: none !important;
-}
-
-/* Banned wall (website moderation) entrance */
-@keyframes ban-wall-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes ban-wall-card-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-.ban-wall-fade {
-  animation: ban-wall-fade-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.ban-wall-card {
-  animation: ban-wall-card-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ban-wall-fade,
-  .ban-wall-card {
-    animation: none;
-  }
-}
-
-/* Banned wall avatar — red banned treatment, every step plays exactly once */
-@keyframes ban-avatar-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.72);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes ban-ring-burst {
-  0% {
-    opacity: 0.85;
-    transform: scale(0.88);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.62);
-  }
-}
-@keyframes ban-avatar-flash {
-  0% {
-    opacity: 0;
-  }
-  28% {
-    opacity: 0.5;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes ban-stamp-in {
-  0% {
-    opacity: 0;
-    transform: rotate(-16deg) scale(2.2);
-  }
-  55% {
-    opacity: 1;
-    transform: rotate(-8deg) scale(0.94);
-  }
-  74% {
-    transform: rotate(-11deg) scale(1.05);
-  }
-  100% {
-    opacity: 1;
-    transform: rotate(-10deg) scale(1);
-  }
-}
-.ban-avatar-pop {
-  animation: ban-avatar-pop 0.35s cubic-bezier(0.2, 0.7, 0.3, 1.2) 1 both;
-}
-.ban-ring-burst {
-  animation: ban-ring-burst 0.85s ease-out 0.12s 1 both;
-}
-.ban-avatar-flash {
-  animation: ban-avatar-flash 0.95s ease-in-out 0.18s 1 both;
-}
-.ban-stamp-badge {
-  opacity: 1;
-  transform: rotate(-10deg);
-  animation: ban-stamp-in 0.55s cubic-bezier(0.2, 0.7, 0.3, 1.1) 0.55s 1 both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ban-avatar-pop,
-  .ban-ring-burst,
-  .ban-avatar-flash,
-  .ban-stamp-badge {
-    animation: none;
-  }
 }
 
 .apple-glass-pill,
@@ -735,137 +651,4 @@ html[data-hover-reset] [data-window-controls] button:hover {
 
 .lyrics-edge-fog[data-at-bottom] {
   --lyrics-fog-bottom: 0%;
-}
-
-/* evi dock player (copied from evi.wtf): floating centered glass pill with a
-   hairline inner ring and a soft drop shadow; width eases on viewport changes */
-:root {
-  --dock-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  --dock-bg: rgba(255, 255, 255, 0.62);
-  --dock-ring: rgba(0, 0, 0, 0.08);
-  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
-}
-
-:root[data-theme="dark"],
-.dark {
-  --dock-bg: rgba(58, 58, 60, 0.72);
-  --dock-ring: rgba(255, 255, 255, 0.1);
-  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not(.light) {
-    --dock-bg: rgba(58, 58, 60, 0.72);
-    --dock-ring: rgba(255, 255, 255, 0.1);
-    --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  }
-}
-
-.dock-shell {
-  background: var(--dock-bg);
-  -webkit-backdrop-filter: blur(30px) saturate(120%);
-  backdrop-filter: blur(30px) saturate(120%);
-  box-shadow:
-    inset 0 0 0 1px var(--dock-ring),
-    var(--dock-shadow);
-  transition:
-    box-shadow 0.2s ease,
-    background-color 0.3s ease;
-}
-
-.dock-shell:hover {
-  box-shadow:
-    inset 0 0 0 1px var(--dock-ring),
-    0 14px 40px rgba(0, 0, 0, 0.2);
-}
-
-:root[data-theme="dark"] .dock-shell:hover,
-.dark .dock-shell:hover {
-  box-shadow:
-    inset 0 0 0 1px var(--dock-ring),
-    0 14px 40px rgba(0, 0, 0, 0.5);
-}
-
-/* evi equalizer bars: three staggered scaleY loops for the playing row */
-@keyframes eq-a {
-  0%,
-  to {
-    transform: scaleY(0.3);
-  }
-  30% {
-    transform: scaleY(0.85);
-  }
-  55% {
-    transform: scaleY(0.45);
-  }
-  80% {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes eq-b {
-  0%,
-  to {
-    transform: scaleY(0.6);
-  }
-  25% {
-    transform: scaleY(1);
-  }
-  50% {
-    transform: scaleY(0.35);
-  }
-  75% {
-    transform: scaleY(0.75);
-  }
-}
-
-@keyframes eq-c {
-  0%,
-  to {
-    transform: scaleY(0.4);
-  }
-  35% {
-    transform: scaleY(0.95);
-  }
-  70% {
-    transform: scaleY(0.55);
-  }
-}
-
-.eq-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 14px;
-  width: 13px;
-}
-
-.eq-bars > span {
-  flex: 1;
-  height: 100%;
-  border-radius: 1.5px;
-  background: currentColor;
-  transform-origin: bottom;
-  animation: eq-a 1.05s ease-in-out infinite;
-}
-
-.eq-bars > span:nth-child(2) {
-  animation-name: eq-b;
-  animation-duration: 0.9s;
-}
-
-.eq-bars > span:nth-child(3) {
-  animation-name: eq-c;
-  animation-duration: 1.2s;
-}
-
-/* Brand logos (AI Translate provider cards + the button pill): the wrapper
-   span carries the intended size, so the injected SVG must fill it — not
-   render at its own native pixel size. The vendored Liner mark ships hard
-   width/height attributes (45×35) and overflowed its 18-28px slot as a big
-   white blob (owner screenshot, v1.35.2). preserveAspectRatio keeps the
-   mark's wide shape centered inside the square slot. */
-.liner-brand-logo svg {
-  width: 100%;
-  height: 100%;
 }

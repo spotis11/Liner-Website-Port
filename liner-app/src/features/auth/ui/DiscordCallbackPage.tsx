@@ -6,6 +6,7 @@ import Button from "@/shared/ui/Button";
 import LoginBackdrop from "./LoginBackdrop";
 import { useWindowState } from "@/features/navigation/hooks/useWindowState";
 import { useAuthStore, type DiscordLoginPayload } from "../store/authStore";
+import { normalizeWebsiteSession } from "@/shared/api/websiteUser";
 import { useTranslation } from "@/languages";
 import { cn } from "@/shared/lib";
 
@@ -16,38 +17,9 @@ import { cn } from "@/shared/lib";
  * or #/auth/discord?error=… when Discord or the exchange failed.
  *
  * This page consumes the fragment exactly once, installs the session through
- * the same gates as every other sign-in (ban wall, welcome greeting), wipes
- * the tokens out of the address bar, and lands on the home screen.
+ * the same gates as every other sign-in, wipes the tokens out of the address
+ * bar, and lands on the home screen.
  */
-
-function decodeUserParam(raw: string | null): DiscordLoginPayload["user"] | null {
-  if (!raw) return null;
-  try {
-    const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const parsed = JSON.parse(atob(padded)) as Record<string, unknown>;
-    if (!parsed || typeof parsed.username !== "string") return null;
-    // the fragment only carries the fields a session needs — normalize to the
-    // same shape every other sign-in installs
-    return {
-      id: String(parsed.id ?? ""),
-      email: typeof parsed.email === "string" ? parsed.email : undefined,
-      username: String(parsed.username),
-      displayName: String(parsed.displayName ?? parsed.username),
-      avatarUrl:
-        typeof parsed.avatarUrl === "string" ? parsed.avatarUrl : null,
-      bio: null,
-      isPublic: parsed.isPublic !== false,
-      showActivity: parsed.showActivity !== false,
-      showHistory: parsed.showHistory !== false,
-      showLikedTracks: parsed.showLikedTracks !== false,
-      participateLeaderboards: parsed.participateLeaderboards !== false,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export default function DiscordCallbackPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -70,7 +42,17 @@ export default function DiscordCallbackPage() {
     // durable recovery credential — stored with the session so this browser
     // can silently re-sign in (or rebuild the account) after a server wipe
     const rc = searchParams.get("rc") ?? undefined;
-    const user = decodeUserParam(searchParams.get("user"));
+    let user: unknown = null;
+    const rawUser = searchParams.get("user");
+    if (rawUser) {
+      try {
+        const b64 = rawUser.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+        user = JSON.parse(atob(padded));
+      } catch {
+        user = null;
+      }
+    }
 
     // consume the fragment immediately so the tokens never linger in the
     // address bar / browser history
@@ -88,12 +70,20 @@ export default function DiscordCallbackPage() {
       );
       return;
     }
-    if (!at || !rt || !exp || !user) {
+
+    const session = normalizeWebsiteSession({
+      accessToken: at,
+      refreshToken: rt,
+      accessTokenExpiresAt: exp,
+      recoveryToken: rc,
+      user,
+    });
+    if (!session) {
       setError(t("login.discord_error"));
       return;
     }
 
-    completeDiscordLogin({ accessToken: at, refreshToken: rt, accessTokenExpiresAt: exp, recoveryToken: rc, user })
+    completeDiscordLogin(session as DiscordLoginPayload)
       .then(() => navigate("/", { replace: true }))
       .catch(() => setError(t("login.discord_error")));
   }, [completeDiscordLogin, navigate, searchParams, t]);

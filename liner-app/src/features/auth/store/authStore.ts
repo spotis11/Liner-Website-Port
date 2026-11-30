@@ -2,26 +2,21 @@ import { create } from "zustand";
 import { api, ApiError, HumanCheckCancelledError } from "@/shared/api";
 import {
   clearAuthSession,
-  clearRecoveryBundle,
   getAuthSession,
-  getRecoveryBundle,
-  recoverAccount,
   setAuthSession,
   refreshAuthSession,
   runSignOutTasks,
+  type AuthTokens,
   type AuthUser,
-  type PublicUser,
-  type UpdateProfileInput,
 } from "@/shared/api";
+import {
+  clearRecoveryBundle,
+  getRecoveryBundle,
+  recoverAccount,
+} from "@/shared/api/recovery";
+import { useSavedAccounts } from "../accounts/savedAccounts";
 import { playerEngine } from "@/features/player";
 import { queryCache } from "@/shared/cache/queryCache";
-import { checkBan, ModerationError } from "@/features/moderation/lib/moderationApi";
-import { useBanStore } from "@/features/moderation/store/banStore";
-import { useWelcomeStore } from "@/features/welcome/store/welcomeStore";
-import {
-  readLikedCache,
-  reloadLikedTracks,
-} from "@/features/library/hooks/useLikedTracks";
 import {
   clearPersistedScreenCache,
   clearScreenCache,
@@ -30,32 +25,35 @@ import { useSearchHistoryStore } from "@/features/search/store/searchHistoryStor
 import { prefersSignOutWithLiner, signOutYoutube } from "@/shared/youtube";
 
 export type AuthStatus = "initializing" | "authenticated" | "anonymous";
-export interface DiscordLoginPayload {
-  accessToken: string;
-  refreshToken: string;
-  accessTokenExpiresAt: string;
+
+/** Session minted server-side by /api/auth/discord/callback and handed over in the URL fragment. */
+export interface DiscordLoginPayload extends AuthTokens {
   /** durable recovery credential from the callback handoff (rc= param) */
   recoveryToken?: string;
-  user: AuthUser;
 }
+
 export type AuthState = {
   status: AuthStatus;
   user: AuthUser | null;
   initialize: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  guestLogin: () => Promise<void>;
   register: (
     email: string,
     password: string,
     username: string,
     displayName: string,
   ) => Promise<void>;
+  /** guest mode: a real account row in this port's own database — no email/password */
+  guestLogin: () => Promise<void>;
   /** OAuth handoff: install a session already minted by /api/auth/discord/callback */
   completeDiscordLogin: (payload: DiscordLoginPayload) => Promise<void>;
-  updateProfile: (patch: UpdateProfileInput) => Promise<PublicUser>;
-  /** add a password to a Discord-linked account, or change an existing one */
-  setPassword: (input: { password: string; currentPassword?: string }) => Promise<void>;
+  /** merges fields the api just answered into the signed-in user (and the stored session) */
+  patchUser: (patch: Partial<AuthUser>) => void;
+  /** reads `GET /v1/me` again, e.g. after the avatar changed */
+  refreshUser: () => Promise<AuthUser>;
   logout: () => Promise<void>;
+  setUser: (user: AuthUser) => void;
+  acceptTokens: (tokens: AuthTokens) => void;
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -66,20 +64,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (!stored) {
       // No live session — but a durable recovery bundle may exist (e.g. the
       // session was dropped on an earlier visit because the server lost it).
-      // Try silent recovery before showing the sign-in/onboarding wall.
+      // Try silent recovery before showing the sign-in wall.
       if (await tryRecoverAccount()) return;
       set({ status: "anonymous", user: null });
       return;
     }
-    // Zombie session guard: upstream access tokens live ~15 minutes and the
-    // ONLY way to renew them is the refresh token. A stored session without
-    // a usable refresh token can never renew — it either already fails every
-    // authed call or will within minutes, and the owner just sees confusing
-    // "session expired" / network errors (Task 28). Drop it up front so the
-    // next visit is a clean sign-in instead of a half-broken state.
+    // Zombie session guard: a stored session without a usable refresh token
+    // can never renew — it either already fails every authed call or will
+    // within minutes. Drop it up front so the next visit is a clean sign-in
+    // (the recovery bundle may still bring the account back silently).
     if (!stored.refreshToken || !stored.refreshToken.trim()) {
-      // A session without a refresh token can never renew — but the
-      // recovery bundle may still bring the account back silently.
       setAuthSession(null);
       if (await tryRecoverAccount()) return;
       set({ status: "anonymous", user: null });
@@ -127,7 +121,10 @@ export const useAuthStore = create<AuthState>((set) => ({
             // refresh failed
           }
         }
-        // refreshAuthSession already drops the session when the server rejects the refresh token (401/403).
+        // refreshAuthSession already drops the session when the server rejects
+        // the refresh token (401/403). Definitive loss = the recovery bundle's
+        // moment: silently re-sign in instead of hitting the sign-in wall.
+        if (await tryRecoverAccount()) return;
         // still here = the refresh failed for a transient reason (network, 5xx), so keep the user signed in.
         // shortcut: a server answering 400/422 for a dead refresh token keeps a broken session, use logout then
         const remaining = getAuthSession();
@@ -135,11 +132,6 @@ export const useAuthStore = create<AuthState>((set) => ({
           set({ status: "authenticated", user: remaining.user ?? stored.user });
           return;
         }
-        // The server definitively lost this session (rotation table gone —
-        // historically a wiped production db). Last line of defense before
-        // dropping the user on the onboarding: the client-held recovery
-        // bundle re-signs them in (or rebuilds the account) silently.
-        if (await tryRecoverAccount()) return;
         setAuthSession(null);
         set({ status: "anonymous", user: null });
       } else {
@@ -155,26 +147,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   login: async (email, password) => {
     const result = await api.login(email, password);
-    // website-port ban gate: banned accounts are refused the session
-    await enforceWebsiteBan(result.user).catch(() => {});
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     set({ status: "authenticated", user: result.user });
-    // api.login IS the upstream Liner sign-in since the upstream-parity
-    // switch (PoW, relayed same-origin) — its tokens are the session, so the
-    // old separate browser-direct linerLoginUpstream link is gone. Word-level
-    // lyrics read the main session via the linerSession bridge.
-    // welcome flow: returning users get the single "Welcome back" greeting
-    useWelcomeStore.getState().notifyLogin(result.user);
+    useSavedAccounts.getState().saveCurrent();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
   },
   register: async (email, password, username, displayName) => {
     const result = await api.register(email, password, username, displayName);
-    // website-port ban gate: banned accounts are refused the session
-    await enforceWebsiteBan(result.user).catch(() => {});
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     set({ status: "authenticated", user: result.user });
-    // welcome flow: brand-new accounts get the 3-step onboarding wizard
-    useWelcomeStore.getState().notifyRegister(result.user);
+    useSavedAccounts.getState().saveCurrent();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
@@ -183,51 +171,57 @@ export const useAuthStore = create<AuthState>((set) => ({
     // guest mode: a real account row in the website's own database — no
     // email/password, permanent across restarts, private by default
     const result = await api.guestLogin();
-    await enforceWebsiteBan(result.user).catch(() => {});
     set({ status: "authenticated", user: result.user });
-    useWelcomeStore.getState().notifyLogin(result.user);
+    useSavedAccounts.getState().saveCurrent();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
   },
   completeDiscordLogin: async (payload) => {
     // the session was minted server-side by /api/auth/discord/callback and
-    // handed over in the URL fragment — install it, then run the same gates
-    // as every other sign-in (ban wall, welcome greeting, library refresh)
+    // handed over in the URL fragment — install it like every other sign-in
     setAuthSession(payload);
-    await enforceWebsiteBan(payload.user).catch(() => {});
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
     set({ status: "authenticated", user: payload.user });
-    useWelcomeStore.getState().notifyLogin(payload.user);
+    useSavedAccounts.getState().saveCurrent();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
   },
-  updateProfile: async (patch) => {
-    const updated = await api.updateProfile(patch);
+  patchUser: (patch) => {
     const current = getAuthSession();
     if (current) {
-      setAuthSession({ ...current, user: { ...current.user, ...updated } });
+      setAuthSession({ ...current, user: { ...current.user, ...patch } });
     }
     set((prev) => ({
-      user: prev.user ? { ...prev.user, ...updated } : updated,
+      user: prev.user ? { ...prev.user, ...patch } : prev.user,
     }));
-    return updated;
   },
-  setPassword: async ({ password, currentPassword }) => {
-    await api.setPassword({ password, currentPassword });
-    // flip the local hint immediately so the form switches to "change password"
-    set((prev) =>
-      prev.user ? { user: { ...prev.user, hasPassword: true } } : prev,
-    );
+  refreshUser: async () => {
+    const user = await api.getMe();
     const current = getAuthSession();
-    if (current?.user) {
-      setAuthSession({ ...current, user: { ...current.user, hasPassword: true } });
+    if (current) setAuthSession({ ...current, user });
+    set({ user });
+    return user;
+  },
+  acceptTokens: (tokens) => {
+    setAuthSession(tokens);
+    queryCache.clear();
+    clearScreenCache();
+    clearPersistedScreenCache();
+    set({ status: "authenticated", user: tokens.user });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("library:changed"));
     }
   },
+  setUser: (user) => {
+    const current = getAuthSession();
+    if (current) setAuthSession({ ...current, user });
+    set({ user });
+  },
   logout: async () => {
-    // intentional sign-out also retires the durable recovery bundle —
-    // a signed-out browser must never auto-reconnect the account
-    clearRecoveryBundle();
     await clearPlayback();
     try {
       window.linerElectron?.closeOverlay?.();
@@ -240,6 +234,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       window.location.hash = "#/";
     }
     await clearAuthSession();
+    // intentional sign-out also retires the durable recovery bundle —
+    // a signed-out browser must never auto-reconnect the account
+    clearRecoveryBundle();
     if (prefersSignOutWithLiner()) void signOutYoutube().catch(() => {});
     queryCache.clear();
     clearScreenCache();
@@ -252,34 +249,6 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 }));
-
-/**
- * Website-port ban gate for the login/register flow: when the website's
- * backend reports the account as banned, the just-created session is dropped
- * immediately, the banned wall goes up (with the account's profile picture,
- * captured while the session is still alive) and a ModerationError is thrown
- * so the login form surfaces the ban instead of the app.
- */
-async function enforceWebsiteBan(user: { username?: string | null; avatarUrl?: string | null } | null): Promise<void> {
-  const username = user?.username ?? null;
-  if (!username) return;
-  const session = getAuthSession();
-  const result = await checkBan(username, session?.accessToken).catch(() => null);
-  if (!result?.banned) return;
-  // the ban wall is a definitive exit — retire the recovery bundle too,
-  // otherwise the client would silently reconnect on the next visit
-  clearRecoveryBundle();
-  await clearAuthSession();
-  useBanStore.getState().setBan({
-    username: result.username ?? username,
-    type: result.type === "ip" ? "ip" : "normal",
-    reason: result.reason ?? null,
-    createdAt: new Date().toISOString(),
-    expiresAt: result.expiresAt ?? null,
-    avatarUrl: user?.avatarUrl ?? null,
-  });
-  throw new ModerationError("banned", 403);
-}
 
 const PLAYBACK_CLEAR_TIMEOUT_MS = 3_000;
 const SIGN_OUT_TASKS_TIMEOUT_MS = 10_000;
@@ -302,30 +271,6 @@ useAuthStore.subscribe((state, previous) => {
   }
 });
 
-/** Re-push the client-cached liked library after a recovery rebuild. */
-const RECOVERY_LIKE_CAP = 500;
-const RECOVERY_LIKE_CONCURRENCY = 4;
-
-export async function repushLikedLibrary(): Promise<void> {
-  const cached = readLikedCache().slice(0, RECOVERY_LIKE_CAP);
-  if (cached.length === 0) return;
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < cached.length) {
-      const track = cached[cursor++];
-      await api.likeTrackSnapshot(
-        track as unknown as { id: string; title: string } & Record<string, unknown>,
-      ).catch(() => undefined);
-    }
-  };
-  await Promise.all(
-    Array.from(
-      { length: Math.min(RECOVERY_LIKE_CONCURRENCY, cached.length) },
-      () => worker(),
-    ),
-  );
-}
-
 /**
  * Silent account recovery — the client half of the permanent logout fix.
  * Runs only when a durable recovery bundle exists and the session is
@@ -337,24 +282,11 @@ async function tryRecoverAccount(): Promise<boolean> {
   if (!bundle) return false;
   const tokens = await recoverAccount();
   if (!tokens?.user) return false;
-  try {
-    // same gates as every other sign-in: banned accounts hit the ban wall
-    await enforceWebsiteBan(tokens.user);
-  } catch {
-    // enforceWebsiteBan cleared the session and raised the wall
-    return false;
-  }
   setAuthSession(tokens);
   useAuthStore.setState({ status: "authenticated", user: tokens.user });
-  useWelcomeStore.getState().notifyLogin(tokens.user);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("library:changed"));
   }
-  // the account row may have been rebuilt from the cached profile — restore
-  // the liked library from the client cache in the background
-  void repushLikedLibrary()
-    .catch(() => undefined)
-    .then(() => reloadLikedTracks().catch(() => undefined));
   return true;
 }
 
@@ -364,30 +296,28 @@ export function getAuthErrorCode(error: unknown): string {
   if (error.status === 0) return "server_unavailable";
   // 5xx and cloudflare 52x: the server is down, not the user's input or connection
   if (error.status >= 500) return "server_error";
-  if (error.code === "INVALID_CREDENTIALS") return "invalid_credentials";
+  // website-port backend codes (Discord-only accounts, guest handoffs, …)
   if (error.code === "DISCORD_ONLY") return "discord_only";
-  if (error.code === "EMAIL_ALREADY_USED") return "email_already_used";
-  if (error.code === "EMAIL_TAKEN") return "email_already_used";
+  if (error.code === "EMAIL_TAKEN" || error.code === "EMAIL_ALREADY_USED")
+    return "email_already_used";
   if (error.code === "TAKEN") return "email_already_used";
-  if (error.code === "USERNAME_TAKEN") return "username_taken";
-  if (error.code === "INVALID_USERNAME") return "invalid_username";
   if (error.code === "WEAK_PASSWORD") return "weak_password";
   if (error.code === "WRONG_PASSWORD") return "wrong_password";
+  if (error.code === "INVALID_CREDENTIALS") return "invalid_credentials";
+  if (error.code === "USERNAME_TAKEN") return "username_taken";
+  if (error.code === "INVALID_USERNAME") return "invalid_username";
   if (error.code === "INVALID_INPUT") return "invalid_input";
   if (error.code?.startsWith("TURNSTILE_")) return "human_check_failed";
   return "unknown_error";
 }
 
 export function authErrorMessage(error: unknown): string {
-  if (error instanceof ModerationError && error.code === "banned") {
-    return "This account has been banned from this website.";
-  }
   if (!(error instanceof ApiError)) return "Unable to reach the server.";
-  if (error.code === "INVALID_CREDENTIALS")
-    return "Email or password is incorrect.";
   if (error.code === "DISCORD_ONLY")
     return "That account was created with Discord — use the Continue with Discord button to sign in.";
-  if (error.code === "EMAIL_ALREADY_USED" || error.code === "EMAIL_TAKEN")
+  if (error.code === "INVALID_CREDENTIALS")
+    return "Email or password is incorrect.";
+  if (error.code === "EMAIL_TAKEN" || error.code === "EMAIL_ALREADY_USED")
     return "This email is already in use.";
   if (error.code === "USERNAME_TAKEN")
     return "This username is already taken. Please choose another.";
@@ -397,8 +327,6 @@ export function authErrorMessage(error: unknown): string {
     return "Password must be at least 8 characters.";
   if (error.code === "WRONG_PASSWORD")
     return "Current password is incorrect.";
-  if (error.code?.startsWith("TURNSTILE_"))
-    return "Liner's human check did not complete — please try again and finish the verification window.";
   // unknown api errors stay generic, never surface raw bodies
   return "Something went wrong. Please try again.";
 }

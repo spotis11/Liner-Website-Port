@@ -9,7 +9,6 @@ export const SUPPORTED_LOCALES = [
   "pl",
   "tr",
   "pt",
-  "tl",
   "id",
 ] as const;
 

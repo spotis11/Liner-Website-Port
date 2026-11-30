@@ -1,4 +1,3 @@
-export { braccatoThemeCss } from "./engine/braccatoTheme";
 export {
   parseRawLyrics,
   applyLyricsOffset,
@@ -19,6 +18,7 @@ export {
   compareLyricsCandidates,
   isBetterLyricsCandidate,
   isWordLevelSync,
+  lyricsTtlMs,
   type CachedLyricsItem,
 } from "./store/lyricsCache";
 export {
@@ -26,17 +26,13 @@ export {
   type LyricsWord,
   type SyncedLine,
 } from "./hooks/useLyricsAnimator";
-export { LyricsProviderIsland } from "./ui/LyricsProviderIsland";
-// AI lyrics translation (Settings → AI Translate + fullscreen player toggle)
 export {
-  AI_PROVIDERS,
-  getProviderDef,
-  useAiTranslateStore,
-  translationCacheKey,
-  resolveModel,
-  translateLines,
-  TranslationError,
-  providerIsReady,
+  LyricsProviderIsland,
+  useOffsetControlVisible,
+} from "./ui/LyricsProviderIsland";
+export { LyricsNotchControls } from "./ui/LyricsNotchControls";
+// website port: AI translation of lyrics (our own /api/ai-translate backend)
+export {
   useLyricsAiTranslation,
   useCanvasTranslatedLyrics,
   ensureTranslation,
@@ -51,18 +47,3 @@ export {
   type LyricsClock,
   type EdgesListener,
 } from "./canvas/lyricsCanvasRenderer";
-// Lyric style themes (Settings → Lyrics)
-export {
-  LYRIC_STYLES,
-  LYRIC_STYLE_CATEGORIES,
-  DEFAULT_LYRIC_STYLE_ID,
-  getLyricStyle,
-  resolveLyricsTypography,
-  type LyricStyleCategory,
-  type LyricStyleTheme,
-  type LyricStylePrefs,
-} from "./styles/lyricStyles";
-export {
-  useLyricsStyleStore,
-  useLyricsStyleTypography,
-} from "./store/lyricsStyleStore";

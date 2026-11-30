@@ -2,8 +2,8 @@ import type {
   LyricsCandidate,
   LyricsSyncLevel,
 } from "@/shared/contracts/lyrics";
-import { parseRawLyrics } from "../engine/lyricsParser";
 import type { LyricsProviderOption } from "./lyricsStore";
+import { parseRawLyrics } from "../engine/lyricsParser";
 
 export interface CachedLyricsItem {
   trackId: string;
@@ -13,14 +13,8 @@ export interface CachedLyricsItem {
   timestamp: number;
 }
 
-// v3 (2026-11-15): the relay now resolves local track ids to YouTube ids and
-// serves Polaris Mono word-level lyrics for songs that previously degraded to
-// the local lrclib pool (see lyricsIdResolver + relay v1.26). Every v2 cache
-// entry written before that fix is a stale lrclib degrade that would shadow
-// the new word-level stream for up to 7 days — so the schema is bumped and
-// the legacy v2 keys are purged on startup, forcing a re-fetch.
-const STORAGE_INDEX_KEY = "liner_lyrics_v3_index";
-const STORAGE_PREFIX = "liner_lyrics_v3_item_";
+const STORAGE_INDEX_KEY = "liner_lyrics_v2_index";
+const STORAGE_PREFIX = "liner_lyrics_v2_item_";
 const MAX_ENTRIES = 250;
 
 const SYNC_RANK: Record<LyricsSyncLevel, number> = {
@@ -35,13 +29,25 @@ export function isWordLevelSync(syncLevel: LyricsSyncLevel): boolean {
   return syncLevel === "word_level" || syncLevel === "syllable_level";
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// asking again is cheap: the server answers 304 while the text is the one we hold (ETag). A text with
+// timings by line or none can still be upgraded to words, so it is asked again every few hours; a text
+// timed by words or syllables is already the best there is and only changes when someone replaces it
+// by hand, so it is asked again after a week.
+const WORD_LEVEL_TTL_MS = 7 * DAY_MS;
+const UPGRADABLE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** How long a stored text of this sync level is used before the server is asked again. */
+export function lyricsTtlMs(syncLevel: LyricsSyncLevel): number {
+  return isWordLevelSync(syncLevel) ? WORD_LEVEL_TTL_MS : UPGRADABLE_TTL_MS;
+}
+
 export function isLyricsCandidate(value: unknown): value is LyricsCandidate {
   const lyrics = (value as { lyrics?: { content?: unknown } } | null)?.lyrics;
   return typeof lyrics?.content === "string" && lyrics.content.length > 0;
 }
 
-// a candidate is only worth keeping when it parses into real, readable lines —
-// provider bodies that are just LRC id tags or markup would render as garbage
 const LRC_ID_TAG = /^\[[a-z#]+:[^\]]*\]$/i;
 const usableLyricsByCandidate = new WeakMap<LyricsCandidate, boolean>();
 
@@ -146,28 +152,18 @@ class LyricsCache {
     try {
       if (typeof localStorage === "undefined") return;
 
-      // purge legacy cache keys on startup so a schema bump actually frees
-      // the stale entries (the player would otherwise keep reading them
-      // until their 7-day TTL elapsed). v1 = old LRU format; v2 = the
-      // schema used before the v1.26 Polaris-Mono-for-local-ids fix, whose
-      // lrclib degrade entries would shadow the new word-level stream.
-      const legacyPrefixes = [
-        { index: "liner_lyrics_lru_index", item: "liner_lyrics_item_" },
-        { index: "liner_lyrics_v2_index", item: "liner_lyrics_v2_item_" },
-      ];
-      for (const { index, item } of legacyPrefixes) {
-        const legacyIndexRaw = localStorage.getItem(index);
-        if (legacyIndexRaw) {
-          try {
-            const legacyIndex: string[] = JSON.parse(legacyIndexRaw);
-            if (Array.isArray(legacyIndex)) {
-              for (const id of legacyIndex) {
-                localStorage.removeItem(item + id);
-              }
+      // purge legacy v1 cache keys on startup
+      const legacyIndexRaw = localStorage.getItem("liner_lyrics_lru_index");
+      if (legacyIndexRaw) {
+        try {
+          const legacyIndex: string[] = JSON.parse(legacyIndexRaw);
+          if (Array.isArray(legacyIndex)) {
+            for (const id of legacyIndex) {
+              localStorage.removeItem("liner_lyrics_item_" + id);
             }
-          } catch {}
-          localStorage.removeItem(index);
-        }
+          }
+        } catch {}
+        localStorage.removeItem("liner_lyrics_lru_index");
       }
 
       const raw = localStorage.getItem(STORAGE_INDEX_KEY);
