@@ -60,8 +60,8 @@ export function AboutTab({ searchQuery }: { searchQuery?: string }) {
       <div className="relative mt-auto flex flex-col items-start gap-[10px] pt-[40px]">
         <span className="text-body text-text-secondary select-none">
           {bundleInfo?.isOta
-            ? `Client ${bundleInfo.bundleVersion}${bundleInfo.sha256 ? ` (${bundleInfo.sha256.slice(0, 7)})` : ""} · Core ${appVersion}`
-            : `Client ${appVersion} (native)`}
+            ? `Client ${bundleInfo.bundleVersion}${bundleInfo.sha256 ? ` (${bundleInfo.sha256.slice(0, 7)})` : ""} · Core ${appVersion} (website port by JayJoice)`
+            : `Client v${appVersion} (website port by JayJoice)`}
           {lastCheckedTime ? ` · ${lastCheckedTime}` : ""}
         </span>
         <button
