@@ -65,7 +65,7 @@ export const DISCORD_ACTIVITY_APP_NAME = "Liner Website Port By JayJoice";
  * an https url locally — Discord's servers must be able to fetch it, so it is
  * resolved against this origin instead.
  */
-export const DISCORD_PUBLIC_ORIGIN = "https://liner-music.space-z.ai";
+export const DISCORD_PUBLIC_ORIGIN = "https://liner-web-liner-bot-f3eq.running.sh";
 
 /**
  * Liner's official Discord application id (mirrors the desktop build's
@@ -442,6 +442,10 @@ class DiscordGatewayClient {
   private ensureSchemePromise: Promise<AuthScheme | null> | null = null;
   private gatewayUserId: string | null = null;
   private assetIdCache: AssetIdCache = readAssetIdCache();
+  /** how the current IDENTIFY carried the token: raw (user) or "Bot "-prefixed */
+  private authAttempt: "raw" | "bot" = "raw";
+  /** the opposite auth form has already been tried for this token — no third try */
+  private triedAlternateAuth = false;
 
   constructor() {
     this.token = readStoredToken();
@@ -482,6 +486,8 @@ class DiscordGatewayClient {
     this.applicationId = null;
     this.ensureAppPromise = null;
     this.lastSentFingerprint = null;
+    this.authAttempt = "raw";
+    this.triedAlternateAuth = false;
     storeAuthScheme(null);
     this.setStatus({ ...OFFLINE_STATUS, connecting: true });
     this.open();
@@ -980,6 +986,16 @@ class DiscordGatewayClient {
     }
 
     if (code === 4004) {
+      // Authentication failed. Each token kind has exactly one working IDENTIFY
+      // form: user tokens go raw, bot tokens need the "Bot " prefix — so flip
+      // the form once before declaring the token invalid.
+      if (!this.triedAlternateAuth) {
+        this.triedAlternateAuth = true;
+        this.authAttempt = this.authAttempt === "raw" ? "bot" : "raw";
+        this.setStatus({ connected: false, connecting: true, error: null });
+        this.open();
+        return;
+      }
       // Authentication failed — retrying is pointless
       this.setStatus({
         connected: false,
@@ -1068,10 +1084,41 @@ class DiscordGatewayClient {
 
   private identify(): void {
     if (!this.token) return;
+    void this.identifyAsync();
+  }
+
+  /**
+   * IDENTIFY with the right auth form: bot tokens must reach the gateway
+   * prefixed ("Bot <token>") — raw ones are rejected with close 4004 — while
+   * user tokens connect raw. The form comes from the relay-detected scheme;
+   * when it is still unknown the first attempt goes raw and the 4004 handler
+   * retries once with the prefix. On that retry the flipped form is used
+   * verbatim — the relay's answer already had its chance.
+   */
+  private async identifyAsync(): Promise<void> {
+    let prefix: string;
+    if (this.triedAlternateAuth) {
+      prefix = this.authAttempt === "bot" ? "Bot " : "";
+    } else {
+      let scheme: AuthScheme | null = null;
+      try {
+        scheme = await this.ensureAuthScheme();
+      } catch {
+        // relay unavailable — fall through to the current attempt's form
+      }
+      prefix =
+        scheme === "bot"
+          ? "Bot "
+          : scheme === "user" || this.authAttempt === "raw"
+            ? ""
+            : "Bot ";
+    }
+    if (!this.token || !this.ws) return;
+    this.authAttempt = prefix ? "bot" : "raw";
     this.send({
       op: 2,
       d: {
-        token: this.token,
+        token: `${prefix}${this.token}`,
         intents: 0,
         properties: {
           os: "windows",

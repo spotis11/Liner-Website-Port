@@ -51,6 +51,11 @@ local-*
 # same trap: the official local-files cover (from tryliner/desktop) matched
 # local-* and was lost to a reset — keep the source asset tracked
 !liner-app/src/assets/local-files-cover.svg
+# same trap again: the desktop 2.2.0 local-tracks module (upstream source the
+# renderer imports) matched local-* and a reset wiped it, breaking tsc — keep
+# it tracked
+!liner-app/electron/local-tracks/
+!liner-app/electron/local-tracks/**
 .claude
 .z-ai-config
 *.log

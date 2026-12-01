@@ -8,6 +8,7 @@ import {
   usePlayerStore,
   type AudioOutputSnapshot,
 } from "@/features/player";
+import { useVisualizerStore, type VisualizerMode } from "@/features/visualizer";
 import Button from "@/shared/ui/Button";
 import HiddenRecommendationsDialog from "./HiddenRecommendationsDialog";
 import { MenuSelect, ToggleSwitch } from "@/shared/ui";
@@ -49,6 +50,8 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   const setPauseOnDeviceChange = usePlayerStore(
     (state) => state.setPauseOnDeviceChange,
   );
+  const visualizerMode = useVisualizerStore((state) => state.mode);
+  const setVisualizerMode = useVisualizerStore((state) => state.setMode);
   const canSelectOutput = mounted && supportsAudioOutputSelection();
 
   useEffect(() => {
@@ -122,6 +125,25 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
       <HiddenRecommendationsDialog
         open={hiddenOpen}
         onClose={() => setHiddenOpen(false)}
+      />
+      <SettingRow
+        title={t("settings.audio_visualizer.title")}
+        description={t("settings.audio_visualizer.description")}
+        titleKey="settings.audio_visualizer.title"
+        descKey="settings.audio_visualizer.description"
+        searchQuery={searchQuery}
+        control={
+          <SegmentedControl<VisualizerMode>
+            ariaLabel={t("settings.audio_visualizer.title")}
+            value={visualizerMode}
+            onChange={setVisualizerMode}
+            options={[
+              { value: "off", label: t("settings.audio_visualizer.off") },
+              { value: "bars", label: t("settings.audio_visualizer.bars") },
+              { value: "wave", label: t("settings.audio_visualizer.wave") },
+            ]}
+          />
+        }
       />
       <SettingRow
         title={t("settings.autoplay_similar.title")}

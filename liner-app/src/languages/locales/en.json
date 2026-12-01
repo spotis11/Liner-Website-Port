@@ -197,7 +197,6 @@
     "error_something_wrong": "Something went wrong. Try again.",
     "tracks_plural": "{count} tracks",
     "songs_plural": "{count} songs",
-    "env_warning": "App should run inside Electron — deeplinks, offline checks and sharing need the desktop bridge.",
     "env_skip": "Skip",
     "songs_one": "{count} song",
     "dont_recommend_song": "Don't recommend",
@@ -209,7 +208,9 @@
     "hidden_hint": "Radio, My Wave and your mixes skip it from now on",
     "recommended_again": "Back in your recommendations",
     "hide_failed": "Couldn't update your recommendations",
-    "users": "Users"
+    "users": "Users",
+    "web_account_warning": "The web port can’t create accounts — sign up on",
+    "web_account_warning_suffix": " or download the Liner desktop app."
   },
   "home": {
     "speedDial": "Speed dial",
@@ -918,6 +919,16 @@
         "connected": "@{username} · badges on your profile",
         "note": "Rich Presence only needs the Discord app running. Linking your account is separate and only adds badges to your profile.",
         "note_account": "Rich Presence only needs the Discord app running. Connect your Discord account in Settings → Account to show your server roles as badges."
+      },
+      "web": {
+        "section": "Connect with Discord",
+        "warning": "Unofficial method — Discord may treat this connection as a self-bot and ban your account. Use at your own risk. Your token is stored locally on this device only.",
+        "token_placeholder": "Paste your Discord token",
+        "token_saved": "Token saved on this device",
+        "connect": "Connect",
+        "disconnect": "Disconnect",
+        "connecting": "Connecting…",
+        "connected_as": "Connected as {username}"
       }
     },
     "audio_data": {
@@ -1423,6 +1434,13 @@
       "cache_section": "Translation cache",
       "cache_hint": "Translations are cached in this browser, so songs you replay show up instantly.",
       "cache_clear": "Clear cache ({count} lines)"
+    },
+    "audio_visualizer": {
+      "title": "Sound visualizer",
+      "description": "Live audio spectrum behind the fullscreen player — the real, post-effects output of the music, as bars or a wave.",
+      "off": "Off",
+      "bars": "Bars",
+      "wave": "Wave"
     }
   },
   "toast": {

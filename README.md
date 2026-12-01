@@ -2,7 +2,7 @@
 
 **The website port of Liner — the modern music streaming player with syllable-synced lyrics and reactive dynamic visuals, running entirely in your browser.**
 
-[![Website](https://img.shields.io/badge/website-live-7a4dff?style=flat-square&labelColor=0d0d10)](https://liner-music.space-z.ai/) [![Platforms](https://img.shields.io/badge/platforms-any%20modern%20browser-2ec4b6?style=flat-square&labelColor=0d0d10)](#getting-started) [![Engine](https://img.shields.io/badge/engine-React%2019%20·%20Vite%20·%20Next.js-4d71ff?style=flat-square&labelColor=0d0d10)](#architecture) [![API](https://img.shields.io/badge/backend-official%20Liner%20API-3ddc97?style=flat-square&labelColor=0d0d10)](https://tryliner.fun) [![Upstream](https://img.shields.io/badge/upstream-tryliner%2Fdesktop-7a4dff?style=flat-square&labelColor=0d0d10)](https://github.com/tryliner/desktop) [![License](https://img.shields.io/badge/license-source--available-534dff?style=flat-square&labelColor=0d0d10)](./LICENSE)
+[![Website](https://img.shields.io/badge/website-live-7a4dff?style=flat-square&labelColor=0d0d10)](https://liner-web-liner-bot-f3eq.running.sh/) [![Platforms](https://img.shields.io/badge/platforms-any%20modern%20browser-2ec4b6?style=flat-square&labelColor=0d0d10)](#getting-started) [![Engine](https://img.shields.io/badge/engine-React%2019%20·%20Vite%20·%20Next.js-4d71ff?style=flat-square&labelColor=0d0d10)](#architecture) [![API](https://img.shields.io/badge/backend-official%20Liner%20API-3ddc97?style=flat-square&labelColor=0d0d10)](https://tryliner.fun) [![Upstream](https://img.shields.io/badge/upstream-tryliner%2Fdesktop-7a4dff?style=flat-square&labelColor=0d0d10)](https://github.com/tryliner/desktop) [![License](https://img.shields.io/badge/license-source--available-534dff?style=flat-square&labelColor=0d0d10)](./LICENSE)
 <div align="center">
 
 <img src="./docs/screenshots/01-album.png" alt="Liner Web — album view with the player bar and blurred artwork background" width="100%" />
@@ -40,9 +40,13 @@ The result is the same application — every screen, animation and audio engine 
 
 ## Screenshots
 
-**Library** — likes, playlists, saved albums and artists, plus auto-generated mixes.
+**Home** — My Wave, daily mixes and the top of the catalog, straight after login.
 
-<img src="./docs/screenshots/02-library.png" alt="Liner Web — library view" width="100%" />
+<img src="./docs/screenshots/02-home.png" alt="Liner Web — My Wave home with daily mixes" width="100%" />
+
+**Album** — the album page with the blurred artwork backdrop and full queue actions.
+
+<img src="./docs/screenshots/01-album.png" alt="Liner Web — album view with the player bar and blurred artwork background" width="100%" />
 
 **Lyrics** — syllable-synced lyrics with AI translation and a reactive WebGL background.
 
@@ -54,6 +58,7 @@ The result is the same application — every screen, animation and audio engine 
 
 - **Full streaming player** — search, albums, artists, playlists, mixes, queue and library, the same as the desktop app
 - **Syllable-synced lyrics** with AI translation, fullscreen view and reactive WebGL background
+- **Sound visualizer** — the fullscreen audio spectrum (bars or wave) rides the real, post-effects audio output, tinted by the cover artwork
 - **Mini player & overlay** — a compact always-visible player bar with full transport controls
 - **Discord Rich Presence** — broadcasts what you're listening to straight from the browser, with cover art, artist badge and a live progress bar
 - **Equalizer, speed & pitch** — the desktop audio engines, running on the Web Audio API

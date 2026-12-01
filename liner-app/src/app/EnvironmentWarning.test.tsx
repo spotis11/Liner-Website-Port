@@ -58,7 +58,10 @@ describe("EnvironmentWarning", () => {
     mounts.push(mounted);
     const banner = mounted.host.querySelector("button");
     expect(banner).not.toBeNull();
-    expect(mounted.host.textContent).toMatch(/Electron/);
+    expect(mounted.host.textContent).toMatch(/can’t create accounts/);
+    // the signup escape hatch: a real link to tryliner.fun
+    const link = mounted.host.querySelector<HTMLAnchorElement>("a");
+    expect(link?.href).toBe("https://tryliner.fun/");
     act(() => {
       banner!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });

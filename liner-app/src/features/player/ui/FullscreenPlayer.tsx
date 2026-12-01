@@ -17,6 +17,8 @@ import { DownLine, Music2Fill } from "@mingcute/react";
 import { preloadCoverArt, useCoverSrc } from "@/features/covers";
 import KawarpWrapper from "./KawarpWrapper";
 import { CanvasLyricsView } from "./CanvasLyricsView";
+import { useCoverTone } from "../hooks/useCoverTone";
+import { SpectrumVisualizer } from "@/features/visualizer";
 import { useTranslation } from "@/languages";
 import { useSettledLyricsLayout } from "../hooks/useSettledLyricsLayout";
 
@@ -62,6 +64,8 @@ export function FullscreenPlayer({
   );
   const coverUrl = currentTrack?.coverUrl;
   const kawarpSrc = useCoverSrc(coverUrl);
+  // visualizer tint follows the cover (useCoverTone — PR #343 barColor)
+  const coverBarColor = useCoverTone(coverUrl);
 
   useEffect(() => {
     if (!currentTrack) {
@@ -170,6 +174,18 @@ export function FullscreenPlayer({
       </div>
 
       <div className="absolute inset-0 z-[1] bg-black/40" />
+
+      {/* Fullscreen Audio Spectrum Visualizer Backdrop (tryliner/desktop PR #343,
+          restored after the 2.2.0 rebuild dropped it). barColor: website-port
+          tint derived from the cover so the bars follow the artwork the way
+          upstream's bright ambient wash makes them read. */}
+      <div className="absolute inset-0 z-[2] pointer-events-none overflow-hidden select-none">
+        <SpectrumVisualizer
+          className="w-full h-full"
+          barCount={32}
+          barColor={coverBarColor}
+        />
+      </div>
 
       <FullscreenFrameGlass />
 

@@ -19,6 +19,33 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.5",
+    date: "2026-12-01",
+    title: "The wave is back, Discord RPC works again, login no longer crashes",
+    entries: [
+      {
+        type: "added",
+        text: "The sound visualizer returns behind the fullscreen player — real bars/wave riding the post-effects audio output, tinted by the cover artwork, with an Off / Bars / Wave control in Settings → Playback.",
+      },
+      {
+        type: "fixed",
+        text: "Opening the login page crashed the whole app with \u201cInvalid URL\u201d. The human-check frame now works on the same-origin web port.",
+      },
+      {
+        type: "fixed",
+        text: "Settings → Discord RPC shows real labels again instead of raw keys like settings.discord.web.section.",
+      },
+      {
+        type: "fixed",
+        text: "Discord Rich Presence connects again: bot tokens are now sent in the form the gateway expects, with an automatic retry on the alternate form before giving up.",
+      },
+      {
+        type: "changed",
+        text: "The top banner now points new users to tryliner.fun — the web port can't create accounts, so sign up there or download the desktop Liner app.",
+      },
+    ],
+  },
+  {
     version: "2.2.4",
     date: "2026-11-30",
     title: "Translations in their own direction, a settings tab that speaks",

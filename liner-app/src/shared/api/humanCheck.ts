@@ -30,7 +30,15 @@ export function humanCheckPageUrl(action: HumanCheckAction): string {
 }
 
 export function humanCheckOrigin(): string {
-  return new URL(getApiBaseUrl()).origin;
+  // website port: an empty base means same-origin fetches — window.location
+  // is the frame's origin then. `new URL("")` throws Invalid URL, which
+  // crashed the whole /#/login route the moment the check frame mounted.
+  const base = getApiBaseUrl();
+  if (!base) {
+    if (typeof window === "undefined") return "https://localhost";
+    return window.location.origin;
+  }
+  return new URL(base).origin;
 }
 
 export function isHumanCheckMode(value: unknown): value is HumanCheckMode {

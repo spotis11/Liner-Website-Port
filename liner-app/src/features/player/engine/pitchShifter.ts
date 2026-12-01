@@ -617,6 +617,11 @@ export class PitchShifterController {
     return this.isConnected;
   }
 
+  /** Read-only graph access for parallel taps (the sound-wave visualizer). */
+  public getGraph(): AudioEffectsGraph | null {
+    return this.graph;
+  }
+
   public resumeContext(): void {
     this.clearSuspendTimer();
     if (this.context && this.context.state === "suspended") {
