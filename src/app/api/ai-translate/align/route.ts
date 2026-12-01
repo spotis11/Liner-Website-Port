@@ -22,6 +22,19 @@ const MAX_WORD_CHARS = 60;
 const ALIGN_CHUNK_SIZE = 12;
 const ALIGN_CONCURRENCY = 8;
 const ALIGN_TIMEOUT_MS = 15_000;
+// Same budget the translate route gives its relay hop: a whole song's worth
+// of alignment chunks round-trips through the relay deployment.
+const RELAY_TIMEOUT_MS = 75_000;
+
+// Transport error messages name hosts and HTTP statuses but never carry
+// credentials; still, redact anything token-shaped and cap the length before
+// the message leaves the server.
+function sanitizeDetail(message: string): string {
+  if (!message) return "";
+  return message
+    .replace(/\b[A-Za-z0-9._-]{32,}\b/g, "[redacted]")
+    .slice(0, 200);
+}
 
 const SYSTEM_PROMPT = `You align a translated lyric line to the words the singer actually sings.
 
@@ -131,7 +144,7 @@ function sanitizeWordMap(
 
 async function alignChunk(
   items: AlignItem[],
-): Promise<{ status: ChunkStatus; maps: (number[] | null)[] }> {
+): Promise<{ status: ChunkStatus; maps: (number[] | null)[]; error?: string }> {
   const unmapped = items.map((): number[] | null => null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -161,8 +174,14 @@ async function alignChunk(
         sanitizeWordMap(parsed[i], item.words.length, item.units.length),
       ),
     };
-  } catch {
-    return { status: "failed", maps: unmapped };
+  } catch (error) {
+    // the raw message names the layer (DNS, HTTP status, timeout) without
+    // leaking anything — it goes into the 502 detail below
+    return {
+      status: "failed",
+      maps: unmapped,
+      error: error instanceof Error ? error.message : String(error),
+    };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -172,10 +191,10 @@ async function alignChunk(
 // retried once, as the translate route does. Transport failures are not retried.
 async function alignChunkWithSplit(
   items: AlignItem[],
-): Promise<{ maps: (number[] | null)[]; landed: boolean }> {
+): Promise<{ maps: (number[] | null)[]; landed: boolean; error?: string }> {
   const first = await alignChunk(items);
   if (first.status !== "misaligned" || items.length < 2) {
-    return { maps: first.maps, landed: first.status === "ok" };
+    return { maps: first.maps, landed: first.status === "ok", error: first.error };
   }
   const mid = Math.ceil(items.length / 2);
   const [head, tail] = await Promise.all([
@@ -185,6 +204,7 @@ async function alignChunkWithSplit(
   return {
     maps: [...head.maps, ...tail.maps],
     landed: head.status === "ok" || tail.status === "ok",
+    error: head.error ?? tail.error,
   };
 }
 
@@ -213,18 +233,68 @@ export async function POST(request: NextRequest) {
     chunks.push(items.slice(start, start + ALIGN_CHUNK_SIZE));
   }
 
-  const results: { maps: (number[] | null)[]; landed: boolean }[] = [];
+  const results: {
+    maps: (number[] | null)[];
+    landed: boolean;
+    error?: string;
+  }[] = [];
   for (let start = 0; start < chunks.length; start += ALIGN_CONCURRENCY) {
     const batch = chunks.slice(start, start + ALIGN_CONCURRENCY);
     results.push(...(await Promise.all(batch.map(alignChunkWithSplit))));
   }
 
-  // Nothing came back at all: say so, so the client retries on a later visit
-  // instead of keeping the character-share fallback for this song for good.
-  // The cause names the layer that failed (sdk-config-missing = the SDK found
-  // no credentials anywhere; model-transport = the gateway was unreachable or
-  // every chunk failed) — no secrets, just enough to diagnose from outside.
+  // Nothing came back from the direct path. Mirror the translate route: hop
+  // to the relay deployment (which runs on infra that can reach the model
+  // gateway — this one may not) before giving up, so the client retries on a
+  // later visit instead of keeping the character-share fallback for good.
   if (!results.some((result) => result.landed)) {
+    const detail = sanitizeDetail(
+      results.find((result) => result.error)?.error ?? "",
+    );
+    const relayUrl = process.env.AI_TRANSLATE_RELAY_URL;
+    const hopCount = Number(request.headers.get("x-liner-relay-hop") ?? "0");
+    let relayError: string | null = null;
+    if (relayUrl && hopCount < 1) {
+      try {
+        const res = await fetch(`${relayUrl}/align`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-liner-relay-hop": String(hopCount + 1),
+          },
+          body: JSON.stringify({ items }),
+          signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { maps?: unknown };
+          const maps = data.maps;
+          if (
+            Array.isArray(maps) &&
+            maps.length === items.length &&
+            maps.every(
+              (map) =>
+                map === null ||
+                (Array.isArray(map) &&
+                  map.every(
+                    (entry) =>
+                      typeof entry === "number" && Number.isInteger(entry),
+                  )),
+            )
+          ) {
+            return Response.json(
+              { maps },
+              { headers: { "cache-control": "no-store" } },
+            );
+          }
+          relayError = "relay returned a misaligned payload";
+        } else {
+          relayError = `relay HTTP ${res.status}`;
+        }
+      } catch (error) {
+        relayError =
+          error instanceof Error ? error.message : "relay unreachable";
+      }
+    }
     return Response.json(
       {
         error: "Word alignment unavailable",
@@ -232,6 +302,8 @@ export async function POST(request: NextRequest) {
           getZaiConfigOrigin() === "none"
             ? "sdk-config-missing"
             : "model-transport",
+        ...(detail ? { detail } : {}),
+        ...(relayError ? { relay: relayError } : {}),
       },
       { status: 502, headers: { "cache-control": "no-store" } },
     );
