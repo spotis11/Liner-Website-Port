@@ -14,6 +14,80 @@ STG=/tmp/liner-web-staging
 
 envval() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' | tr -d ' '; }
 
+# Discord announcement: when a deployment settles, post "New update from Liner
+# Website Port" with the deployment id/status, the GitHub commit behind it and
+# the newest changelog release, plus Visit Liner / Visit running.sh link
+# buttons. The webhook URL lives in .secrets and is never printed.
+WEBHOOK_URL=$(cat "$ROOT/.secrets/deploy_webhook_url" 2>/dev/null || true)
+SITE_URL="https://liner-web-liner-bot-f3eq.running.sh"
+FORUM_URL="https://running.sh"
+ANNOUNCED=0
+
+notify_discord() {
+  # $1 = "ACTIVE" | "FAILED";  $2 = optional failure detail
+  [ -n "${WEBHOOK_URL:-}" ] || return 0
+  ANNOUNCED=1
+  local status="$1" detail="${2:-}"
+  local commit_hash commit_subject commit_author commit_url
+  commit_hash=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+  commit_subject=$(git -C "$ROOT" log -1 --pretty=%s 2>/dev/null | head -c 250 || true)
+  commit_author=$(git -C "$ROOT" log -1 --pretty=%an 2>/dev/null || echo "unknown")
+  commit_url="https://github.com/spotis11/Liner-Website-Port/commit/${commit_hash}"
+  # newest changelog release → embed field; truncate inside jq so the
+  # 1024-char Discord field limit is respected without splitting a UTF-8 char
+  local changelog="Changelog data unavailable"
+  local changelog_json
+  if changelog_json=$(node "$ROOT/scripts/last_changelog_json.cjs" 2>/dev/null); then
+    changelog=$(printf '%s' "$changelog_json" | jq -r '
+      ("v" + .version + " — " + .title + "\n" +
+      ([.entries[] |
+        (if .type == "added" then "✨ " elif .type == "fixed" then "🛠 " else "♻️ " end) + .text]
+       | join("\n")))[0:1000]' 2>/dev/null || echo "Changelog data unavailable")
+  fi
+  local color=3066993
+  [ "$status" = "ACTIVE" ] || color=15158332
+  jq -n \
+    --arg deployment "${D:-unknown} — $status · service tryliner-web" \
+    --arg detail "$detail" \
+    --arg commit_url "$commit_url" \
+    --arg commit_hash "$commit_hash" \
+    --arg commit_subject "$commit_subject" \
+    --arg commit_author "$commit_author" \
+    --arg changelog "$changelog" \
+    --arg site "$SITE_URL" \
+    --arg forum "$FORUM_URL" \
+    --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg color "$color" \
+    '{username: "Liner Deploys",
+      embeds: [{
+        title: "New update from Liner Website Port",
+        color: ($color | tonumber),
+        fields: (
+          [{name: "Deployment", value: $deployment},
+           {name: "GitHub", value: ("[" + $commit_hash + "](" + $commit_url + ") — " + $commit_subject + "\nauthor: " + $commit_author)},
+           {name: "Latest changelog", value: $changelog}]
+          + (if $detail != "" then [{name: "Failure detail", value: $detail}] else [] end)
+        ),
+        footer: {text: "deployed from running.sh"},
+        timestamp: $ts
+      }],
+      components: [{
+        type: 1,
+        components: [
+          {type: 2, style: 5, label: "Visit Liner", url: $site},
+          {type: 2, style: 5, label: "Visit running.sh", url: $forum}
+        ]
+      }]}' > /tmp/liner-deploy-webhook.json 2>/dev/null || return 0
+  curl -sS -H 'content-type: application/json' --data-binary @/tmp/liner-deploy-webhook.json "$WEBHOOK_URL" >/dev/null 2>&1 \
+    || echo "discord webhook post failed (non-fatal)" >&2
+  rm -f /tmp/liner-deploy-webhook.json
+}
+
+# non-zero exit anywhere (missing build, upload error, poll timeout) → announce
+trap 'code=$?; if [ $code -ne 0 ] && [ "${ANNOUNCED:-0}" -eq 0 ]; then
+  D=${D:-unknown} notify_discord "FAILED" "deploy script exited with code $code"
+fi' EXIT
+
 # 0) build guard
 [ -f "$ROOT/.next/standalone/server.js" ] || { echo "no .next/standalone — run: npm run build" >&2; exit 1; }
 
@@ -117,3 +191,21 @@ rm -f /tmp/liner-web.tgz
 echo "$S" | tee "$ROOT/scripts/.liner_web_svc_id"
 echo "$D" | tee "$ROOT/scripts/.last_web_deploy_id"
 echo "deployment: $D  (poll: scripts/running_poll_bot.sh $D <svc> <prj> <env>)"
+
+# 6) wait for the deployment to settle, then announce it in Discord
+STATUS=""
+for _ in $(seq 1 40); do # 40 × 15s = 10 min ceiling
+  STATUS=$(rs "$API/deployments/$D" 2>/dev/null | jq -r '.data.status // "unknown"' 2>/dev/null || echo unknown)
+  case "$STATUS" in active | error | failed | canceled) break ;; esac
+  sleep 15
+done
+echo "deployment status: $STATUS"
+if [ "$STATUS" = "active" ]; then
+  notify_discord "ACTIVE"
+  echo "announced in Discord: new update from Liner Website Port (visit $SITE_URL)"
+else
+  DETAIL=$(rs "$API/deployments/$D/logs" 2>/dev/null | jq -r '.data[]? | "\(.level) \(.message)"' 2>/dev/null | tail -5 | head -c 800 || true)
+  notify_discord "FAILED" "final status $STATUS. ${DETAIL:-no deploy logs returned}"
+  echo "announced in Discord: deployment $D failed ($STATUS)"
+  exit 1
+fi

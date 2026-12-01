@@ -8,6 +8,7 @@ import {
   User3Fill,
   YoutubeFill,
   Translate2AiFill,
+  Music2Fill,
 } from "@mingcute/react";
 import {
   Play,
@@ -33,6 +34,7 @@ import {
   OverlayTab,
   DiscordTab,
   YoutubeTab,
+  LastfmTab,
 } from "./tabs";
 import { SettingsSidebar, type SettingsNavIconProps } from "./SettingsSidebar";
 
@@ -42,6 +44,7 @@ type TabId =
   | "Shortcuts"
   | "Overlay"
   | "Discord"
+  | "Lastfm"
   | "Youtube"
   | "AiTranslate"
   | "Appearance"
@@ -54,6 +57,7 @@ const TAB_ICONS: Record<TabId, React.ComponentType<SettingsNavIconProps>> = {
   Shortcuts: KeyboardFill,
   Overlay: Widget5,
   Discord: DiscordFill,
+  Lastfm: Music2Fill,
   Youtube: YoutubeFill,
   AiTranslate: Translate2AiFill,
   Appearance: Palette,
@@ -68,7 +72,7 @@ const TAB_GROUPS: { labelKey: TabGroupKey; ids: TabId[] }[] = [
   { labelKey: "account", ids: ["Account"] },
   { labelKey: "player", ids: ["Playback", "Shortcuts"] },
   { labelKey: "interface", ids: ["Appearance", "Overlay"] },
-  { labelKey: "integrations", ids: ["Youtube", "AiTranslate", "Discord"] },
+  { labelKey: "integrations", ids: ["Youtube", "AiTranslate", "Discord", "Lastfm"] },
   { labelKey: "application", ids: ["Storage", "About"] },
 ];
 
@@ -222,6 +226,16 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
     descKey: "settings.discord.show_download_button.description",
   },
   {
+    tabId: "Lastfm",
+    titleKey: "settings.lastfm.enable.title",
+    descKey: "settings.lastfm.enable.description",
+  },
+  {
+    tabId: "Lastfm",
+    titleKey: "settings.lastfm.now_playing.title",
+    descKey: "settings.lastfm.now_playing.description",
+  },
+  {
     tabId: "Youtube",
     titleKey: "settings.youtube.account_playback.title",
     descKey: "settings.youtube.account_playback.description",
@@ -340,6 +354,7 @@ export default function SettingsModal() {
     Shortcuts: t("settings.tabs.shortcuts") || "Shortcuts",
     Overlay: t("settings.tabs.overlay") || "Overlay",
     Discord: t("settings.tabs.discord") || "Discord RPC",
+    Lastfm: t("settings.tabs.lastfm") || "Last.fm",
     Youtube: t("settings.tabs.youtube") || "YouTube",
     AiTranslate: t("settings.tabs.ai_translate") || "AI Translate",
     Appearance: t("settings.tabs.appearance"),
@@ -359,6 +374,9 @@ export default function SettingsModal() {
     Discord:
       t("settings.discord.description") ||
       "Show what you're listening to on Discord with artwork, artist badge and progress bar.",
+    Lastfm:
+      t("settings.lastfm.description") ||
+      "Scrobble the tracks you play to Last.fm — your listening history updates automatically.",
     Youtube:
       t("settings.youtube.description") ||
       "Sign in to your YouTube account to prevent playback errors.",
@@ -381,6 +399,7 @@ export default function SettingsModal() {
       Shortcuts: "settings.tabs.shortcuts",
       Overlay: "settings.tabs.overlay",
       Discord: "settings.tabs.discord",
+      Lastfm: "settings.tabs.lastfm",
       Youtube: "settings.tabs.youtube",
       AiTranslate: "settings.tabs.ai_translate",
       Appearance: "settings.theme.title",
@@ -394,6 +413,7 @@ export default function SettingsModal() {
       Shortcuts: "settings.shortcuts.description",
       Overlay: "settings.overlay.description",
       Discord: "settings.discord.description",
+      Lastfm: "settings.lastfm.description",
       Youtube: "settings.youtube.description",
       AiTranslate: "settings.ai_translate.description",
       Appearance: "settings.theme.description",
@@ -519,6 +539,9 @@ export default function SettingsModal() {
               )}
               {activeTab === "Discord" && (
                 <DiscordTab searchQuery={searchQuery} />
+              )}
+              {activeTab === "Lastfm" && (
+                <LastfmTab searchQuery={searchQuery} />
               )}
               {activeTab === "Youtube" && (
                 <YoutubeTab searchQuery={searchQuery} />

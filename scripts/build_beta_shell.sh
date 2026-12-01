@@ -61,7 +61,10 @@ python3 - "$SHIM_NAME" "$FAN_NAME" "$BETA_BASE" <<'PYEOF'
 import re, sys
 shim_name, fan_name, base = sys.argv[1], sys.argv[2], sys.argv[3]
 src = open("/home/z/my-project/liner-app/beta-renderer/dist/index.html").read()
-src = re.sub(r'(src|href)="\.?/', r'\1="' + base + r'/', src)
+# the committed 0.2.20 index.html uses ./ refs, but a fresh `vite build`
+# (base=/liner/) already emits /liner/ refs — the negative lookahead keeps
+# the rewrite idempotent so a rebuilt renderer never doubles the prefix
+src = re.sub(r'(src|href)="\.?/(?!liner/)', r'\1="' + base + r'/', src)
 assert "<head>" in src
 out = src.replace(
     "<head>",

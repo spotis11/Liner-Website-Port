@@ -722,7 +722,8 @@
       "discord": "Discord RPC",
       "youtube": "YouTube",
       "privacy": "Privacy",
-      "ai_translate": "AI Translate"
+      "ai_translate": "AI Translate",
+      "lastfm": "Last.fm"
     },
     "playback": {
       "description": "Queue behavior, click actions and audio output."
@@ -1445,6 +1446,28 @@
       "off": "Off",
       "bars": "Bars",
       "wave": "Wave"
+    },
+    "lastfm": {
+      "description": "Scrobble the tracks you play to Last.fm — your listening history updates automatically.",
+      "section_connect": "Connect Last.fm",
+      "section_scrobbling": "Scrobbling",
+      "step_create": "Create a free API account at last.fm/api/account/create, then paste the API key and shared secret here. Everything is stored on this device and signs scrobbles locally.",
+      "create_account": "Create an API account",
+      "api_key_placeholder": "Paste your Last.fm API key",
+      "api_secret_placeholder": "Paste the shared secret",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "connected_as": "Connected as {username} — scrobbling from this device only.",
+      "not_connected": "Not connected. Credentials and the session are stored on this device only.",
+      "error_credentials": "Enter both an API key and a shared secret before connecting.",
+      "enable": {
+        "title": "Scrobble tracks",
+        "description": "Send played tracks to your Last.fm library once they pass the halfway point."
+      },
+      "now_playing": {
+        "title": "Update now playing",
+        "description": "Show the current track in your Last.fm profile while it plays."
+      }
     }
   },
   "toast": {

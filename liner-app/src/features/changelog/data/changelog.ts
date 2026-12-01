@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.7",
+    date: "2026-12-01",
+    title: "Last.fm scrobbling lands in Settings",
+    entries: [
+      {
+        type: "added",
+        text: "Settings \u2192 Last.fm (right next to Discord RPC): connect your own Last.fm API account, scrobble every track once it passes the halfway point, and keep your profile's \u201cnow playing\u201d in sync while you listen.",
+      },
+      {
+        type: "added",
+        text: "Credentials and the Last.fm session live on your device only \u2014 scrobbles are signed in the browser and sent straight to Last.fm, with nothing stored on any server.",
+      },
+      {
+        type: "changed",
+        text: "Deployments announce themselves: every finished running.sh deploy now posts the deployment id, the GitHub commit behind it and the newest changelog entries to Discord, with Visit Liner / Visit running.sh buttons.",
+      },
+    ],
+  },
+  {
     version: "2.2.6",
     date: "2026-12-01",
     title: "Sign-up points the right way, logout responds instantly",

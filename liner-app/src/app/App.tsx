@@ -18,6 +18,10 @@ import { NotificationToastBridge } from "@/features/notifications";
 import { useTouchBarSync } from "@/features/touchbar";
 import { useOverlaySync } from "@/features/overlay";
 import { useDiscordLinkWarmup, useDiscordSync } from "@/features/discord";
+import {
+  useLastfmAuthCallback,
+  useLastfmSync,
+} from "@/features/lastfm";
 import { useAiTranslatePrefetch } from "@/features/lyrics";
 import { AppRoutes } from "./routes";
 import DeeplinkHandler from "./DeeplinkHandler";
@@ -75,6 +79,14 @@ function DiscordSync() {
   return null;
 }
 
+function LastfmSync() {
+  // consumes ?lastfm_auth=1&token=… once per load, then keeps scrobbles and
+  // now-playing updates flowing for as long as the app is open
+  useLastfmAuthCallback();
+  useLastfmSync();
+  return null;
+}
+
 // website port: starts AI-translation requests the moment lyrics arrive
 function AiTranslatePrefetch() {
   useAiTranslatePrefetch();
@@ -100,6 +112,7 @@ export default function App() {
         <TouchBarSync />
         <OverlaySync />
         <DiscordSync />
+        <LastfmSync />
         <AiTranslatePrefetch />
         <AppleEmojiProvider>
           <I18nProvider>
