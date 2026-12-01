@@ -30,7 +30,7 @@ import {
   translationCacheKey,
   getConfigFromState,
 } from "./aiTranslateStore";
-import { ensureTranslation } from "./ensureTranslation";
+import { ensureTranslation, withSongHints } from "./ensureTranslation";
 import { isNoopTranslation } from "./lyricsLanguage";
 import { startTranslationGlow } from "./translationGlow";
 import type { AiProviderId } from "./providers";
@@ -171,7 +171,7 @@ export function useLyricsAiTranslation(
   useEffect(() => {
     if (!wantsTranslation || !trackId) return;
     const store = useAiTranslateStore.getState();
-    const config = getConfigFromState(store);
+    const config = withSongHints(getConfigFromState(store), trackId);
     ensureTranslation(
       trackId,
       lyrics.map((line) => String(line?.words ?? "")),

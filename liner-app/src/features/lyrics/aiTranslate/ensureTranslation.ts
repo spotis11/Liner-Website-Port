@@ -15,6 +15,7 @@
 
 import { useEffect } from "react";
 import { useLyricsStore } from "../store/lyricsStore";
+import { usePlayerStore } from "@/features/player/store/playerStore";
 import {
   useAiTranslateStore,
   translationCacheKey,
@@ -42,6 +43,24 @@ const failureCounts = new Map<string, number>();
 /** @internal test hook — clears the silent-retry bookkeeping */
 export function resetRetryStateForTests(): void {
   failureCounts.clear();
+}
+
+/**
+ * Adds the playing track's title and artist to the translator config, so the
+ * model knows what the song is about. Only used when the playing track is the
+ * one being translated — a stale hint would describe the wrong song.
+ */
+export function withSongHints(
+  config: TranslateConfig,
+  trackId: string,
+): TranslateConfig {
+  const track = usePlayerStore.getState().currentTrack;
+  if (!track || track.id !== trackId) return config;
+  return {
+    ...config,
+    songTitle: track.title ?? "",
+    songArtist: track.artists ?? "",
+  };
 }
 
 export interface EnsureTranslationOptions {
@@ -187,7 +206,10 @@ export function useAiTranslatePrefetch(): void {
     ensureTranslation(
       trackId,
       sourceLines,
-      getConfigFromState(useAiTranslateStore.getState()),
+      withSongHints(
+        getConfigFromState(useAiTranslateStore.getState()),
+        trackId,
+      ),
     );
   }, [enabled, autoTranslate, manualTracks, trackId, lyrics, provider, targetLang, cache]);
 }

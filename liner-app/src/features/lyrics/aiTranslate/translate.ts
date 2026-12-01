@@ -27,6 +27,9 @@ export interface TranslateConfig {
   apiKey?: string;
   model?: string;
   ollamaUrl?: string;
+  /** Song title/artist, when known — tells the translator what the song is about. */
+  songTitle?: string;
+  songArtist?: string;
 }
 
 export class TranslationError extends Error {
@@ -301,7 +304,12 @@ async function translateWithLiner({ config, lines }: ChatArgs): Promise<string[]
     res = await fetch(LINER_ROUTE, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ lines, targetLang: config.targetLang }),
+      body: JSON.stringify({
+        lines,
+        targetLang: config.targetLang,
+        title: config.songTitle ?? "",
+        artist: config.songArtist ?? "",
+      }),
       signal: AbortSignal.timeout(60_000),
     });
   } catch {
