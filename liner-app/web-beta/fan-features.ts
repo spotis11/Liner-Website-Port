@@ -155,6 +155,14 @@ select.lf-input:focus,input.lf-input:focus{border-color:rgba(190,255,170,.5)}
 .lf-theme-name{font-size:12.5px;font-weight:700;color:#fff}
 .lf-theme-cat{font-size:10px;color:#8a8a92;letter-spacing:.06em;text-transform:uppercase}
 .lf-theme-preview{font-size:15px;color:#fff;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* fullscreen top notch: the Styles chip and the corner AI Translate pill */
+.lf-corner{position:absolute;top:6px;right:6px;z-index:30;pointer-events:none}
+.lf-glass{pointer-events:auto;display:flex;align-items:center;border-radius:11px;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:3px 5px;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.lf-chip{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,.8);font:500 12px/1 Montserrat,Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,transform .1s}
+.lf-chip:hover{background:rgba(255,255,255,.1);color:#fff}
+.lf-chip:active{transform:scale(.96)}
+.lf-notch-div{width:1px;height:14px;background:rgba(255,255,255,.15);margin:0 1px}
+.lf-notch-group{display:flex}
 @media (max-width:640px){.lf-overlay{padding:0 5vw}}
 `;
 
@@ -657,6 +665,14 @@ const THEMES: ThemeDef[] = [
   { id: "drift", name: "Drift", category: "Kinetic", uppercase: true, weight: 700, letterSpacing: 3, activeColor: "#7ad7ff", glowColor: "#39b7ff", constantGlowRem: .8 },
   { id: "bolt", name: "Bolt", category: "Kinetic", uppercase: true, weight: 900, activeColor: "#ffd166", glowColor: "#ff4d6d", constantGlowRem: 1 },
   { id: "candy", name: "Candy", category: "Poster", weight: 700, activeGradient: ["#ff6ec4", "#7873ff"], glowColor: "rgba(120,115,255,.55)", constantGlowRem: .6 },
+  { id: "gold", name: "Gold", category: "Poster", weight: 800, activeGradient: ["#f7d774", "#f39c12"], glowColor: "rgba(243,156,18,.5)", constantGlowRem: .7 },
+  { id: "rose", name: "Rose", category: "Poster", family: SERIF, weight: 700, activeColor: "#ffb3c7", glowColor: "rgba(255,179,199,.45)", constantGlowRem: .6 },
+  { id: "mono-caps", name: "Mono Caps", category: "Classic", family: MONO, uppercase: true, weight: 600, letterSpacing: 2, inactiveAlpha: .35 },
+  { id: "serif-soft", name: "Serif Soft", category: "Classic", family: SERIF, italic: true, weight: 400, inactiveAlpha: .35 },
+  { id: "ghost", name: "Ghost", category: "Nero", weight: 500, inactiveAlpha: .15, inactiveBlurPx: 3, glowColor: "rgba(255,255,255,.35)", constantGlowRem: .4 },
+  { id: "ember", name: "Ember", category: "Neon", weight: 700, activeGradient: ["#ffb347", "#ff3b30"], glowColor: "rgba(255,90,40,.55)", constantGlowRem: .8 },
+  { id: "matrix", name: "Matrix", category: "Neon", family: MONO, uppercase: true, weight: 700, activeColor: "#7CFF6B", glowColor: "#2dff5a", constantGlowRem: 1 },
+  { id: "ice", name: "Ice", category: "Kinetic", weight: 600, letterSpacing: 1, activeGradient: ["#e0f7ff", "#7ad7ff"], glowColor: "rgba(122,215,255,.5)", constantGlowRem: .6 },
 ];
 
 const STYLE_KEY = "liner_web_lyric_style";
@@ -709,17 +725,24 @@ function applyThemeCss(line: HTMLElement, theme: ThemeDef, active: boolean): voi
 }
 
 function renderOverlay(): void {
-  if (!overlay || !overlayTheme || !overlayFan) return;
+  if (!overlay || !overlayTheme) return;
   const wrap = overlay.querySelector(".lf-lyrics") as HTMLElement;
   wrap.textContent = "";
   overlayActiveIndex = -1;
+  const fan = overlayFan;
+  // no lyrics yet for this track: say so, and wait for the lyrics event to fill the overlay
+  if (!fan) {
+    wrap.appendChild(el("div", { class: "lf-status", text: "Waiting for lyrics…" }));
+    return;
+  }
+  const theme = overlayTheme;
   const now = currentPositionSec();
-  overlayFan.lines.forEach((line, i) => {
+  fan.lines.forEach((line, i) => {
     const node = el("div", { class: "lf-line", text: line.text });
-    const next = overlayFan!.lines[i + 1];
+    const next = fan.lines[i + 1];
     const active = line.t != null && (line.t as number) <= now + 0.35 &&
       (!next || next.t == null || (next.t as number) > now + 0.35);
-    applyThemeCss(node, overlayTheme!, active);
+    applyThemeCss(node, theme, active);
     if (active) overlayActiveIndex = i;
     if (line.t != null) {
       node.addEventListener("click", () => {
@@ -778,7 +801,7 @@ function activateOverlay(theme: ThemeDef | null): void {
     c.dataset.lfHidden = c.style.visibility || "";
     c.style.visibility = "hidden";
   }
-  if (fan) renderOverlay();
+  renderOverlay();
 }
 
 function deactivateOverlay(): void {
@@ -793,6 +816,16 @@ function deactivateOverlay(): void {
       delete c.dataset.lfHidden;
     }
   }
+}
+
+/** Keeps the overlay in step with the saved theme and the player: on while the fullscreen lyrics are up. */
+function syncOverlay(): void {
+  const theme = isPlayerVisible() ? selectedTheme() : null;
+  if (!theme) {
+    if (overlay) deactivateOverlay();
+    return;
+  }
+  if (!overlay || overlayTheme?.id !== theme.id) activateOverlay(theme);
 }
 
 function openStyles(): void {
@@ -810,7 +843,7 @@ function openStyles(): void {
     el("div", { class: "lf-theme-cat", text: "The app's own canvas" }));
   original.addEventListener("click", () => {
     lsSet(STYLE_KEY, "");
-    activateOverlay(null);
+    syncOverlay();
     openStyles();
   });
   grid.appendChild(original);
@@ -821,8 +854,7 @@ function openStyles(): void {
       preview(t));
     card.addEventListener("click", () => {
       lsSet(STYLE_KEY, t.id);
-      const fan = currentLyrics();
-      if (fan && isPlayerVisible()) activateOverlay(t);
+      syncOverlay();
       openStyles();
     });
     grid.appendChild(card);
@@ -919,59 +951,82 @@ function offsetPillContainer(): HTMLElement | null {
   return null;
 }
 
-let playerTools: HTMLElement | null = null;
-
-function buildPlayerTools(): HTMLElement {
-  const container = el("div", {
-    "data-liner-fan": "player-tools",
-    class: "absolute top-[52px] left-1/2 -translate-x-1/2 z-30 flex justify-center pointer-events-none",
+/** One glass chip (icon + label) in the notch style. */
+function notchChip(label: string, icon: string, onClick: () => void): HTMLButtonElement {
+  const chip = el("button", {
+    type: "button",
+    class: "lf-chip",
+    "aria-label": label,
+    title: label,
+    "data-no-window-drag": "",
   });
-  const pill = el("div", {
-    class: "pointer-events-auto flex items-center gap-[2px] rounded-[11px] bg-black/45 backdrop-blur-[2px] px-[5px] py-[3px] text-white",
-    style: "box-shadow:0 2px 10px rgba(0,0,0,.25)",
+  const glyph = svgIcon(icon);
+  glyph.style.width = "15px";
+  glyph.style.height = "15px";
+  chip.appendChild(glyph);
+  chip.appendChild(doc.createTextNode(label));
+  chip.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick();
   });
-  const chip = (label: string, icon: string, onClick: () => void) => {
-    const c = el("button", {
-      class: "flex items-center gap-[5px] h-[26px] px-[8px] rounded-[9px] border-0 bg-transparent text-white text-[12px] font-medium cursor-pointer transition-colors duration-150 hover:bg-white/10",
-      "aria-label": label,
-    });
-    c.style.setProperty("color", "#fff");
-    c.appendChild(svgIcon(icon, "shrink-0"));
-    c.appendChild(doc.createTextNode(label));
-    c.addEventListener("click", (e) => {
-      e.preventDefault();
-      onClick();
-    });
-    return c;
-  };
-  pill.appendChild(chip("AI Translate", ICON_TRANSLATE, openTranslate));
-  pill.appendChild(chip("Styles", ICON_STYLES, openStyles));
-  container.appendChild(pill);
-  return container;
+  return chip;
 }
 
-function injectPlayerTools(): void {
-  const pill = offsetPillContainer();
-  if (!pill) {
-    playerTools?.remove();
-    playerTools = null;
-    return;
+/** The top notch's group row: the element whose children are the groups, split by dividers. */
+function notchContent(top: HTMLElement): HTMLElement | null {
+  for (const d of Array.from(top.querySelectorAll("div"))) {
+    const hasDivider = Array.from(d.children).some(
+      (k) => k.tagName === "DIV" && k.getAttribute("aria-hidden") === "true" && k.childElementCount === 0,
+    );
+    if (hasDivider) return d;
   }
-  if (playerTools && playerTools.isConnected) return;
-  const existing = pill.parentElement?.querySelector('[data-liner-fan="player-tools"]');
-  if (existing) {
-    playerTools = existing as HTMLElement;
-    return;
-  }
-  playerTools = buildPlayerTools();
-  pill.parentElement?.insertBefore(playerTools, pill.nextSibling);
+  return null;
+}
+
+/** Styles goes in the top notch right after the Genius button; with no Genius button, at the end of the notch. */
+function injectStylesChip(top: HTMLElement): void {
+  if (doc.querySelector('[data-liner-fan="styles"]')) return;
+  const content = notchContent(top);
+  if (!content) return;
+  const genius = content.querySelector('button[aria-label*="Genius"]');
+  const geniusGroup = genius?.parentElement?.parentElement === content
+    ? (genius!.parentElement as HTMLElement)
+    : null;
+  const before = geniusGroup ? geniusGroup.nextSibling : null;
+  content.insertBefore(el("div", { "aria-hidden": "true", class: "lf-notch-div" }), before);
+  content.insertBefore(
+    el("div", { class: "lf-notch-group", "data-liner-fan": "styles" },
+      notchChip("Styles", ICON_STYLES, openStyles)),
+    before,
+  );
+}
+
+/** AI Translate sits in the top-right corner notch, the mirror of the close button. The app's own button wins when it is there. */
+function injectAiCorner(host: HTMLElement): void {
+  if (doc.querySelector('[data-liner-fan="ai-corner"]')) return;
+  const appButton = Array.from(doc.querySelectorAll("div")).some((d) => {
+    const cls = typeof d.className === "string" ? d.className : "";
+    return cls.includes("top-1.5") && cls.includes("right-1.5") &&
+      d.querySelector("button[aria-pressed]") !== null;
+  });
+  if (appButton) return;
+  host.appendChild(
+    el("div", { "data-liner-fan": "ai-corner", class: "lf-corner" },
+      el("div", { class: "lf-glass" }, notchChip("AI Translate", ICON_TRANSLATE, openTranslate))),
+  );
+}
+
+function injectNotchTools(): void {
+  const top = offsetPillContainer();
+  if (!top?.parentElement) return;
+  injectStylesChip(top);
+  injectAiCorner(top.parentElement);
 }
 
 // ---------------------------------------------------------------------------
 // fullscreen-player visibility loop (drives the themes overlay)
 // ---------------------------------------------------------------------------
-
-let playerWasVisible = false;
 
 function isPlayerVisible(): boolean {
   return betaLyricsCanvases().length > 0;
@@ -985,32 +1040,25 @@ setInterval(() => {
       if (!w.__linerFanLyrics?.has(id)) ingestLyricsSse(entry.trackId, entry.body);
     }
   }
-  const visible = isPlayerVisible();
-  if (visible && !playerWasVisible) {
-    const theme = selectedTheme();
-    if (theme) activateOverlay(theme);
-  } else if (!visible && playerWasVisible) {
-    deactivateOverlay();
-  }
-  playerWasVisible = visible;
+  syncOverlay();
   if (overlay) tickOverlay();
   if (translatePanel && activePanel === translatePanel) syncTranslateScroll(false);
 }, 500);
 
 // track changed → refresh overlay + warm the lyrics registry
 doc.addEventListener("liner-web-state", () => {
-  if (overlay && overlayTheme) {
-    const fan = currentLyrics();
-    if (fan && fan.trackId !== overlayFan?.trackId) {
-      overlayFan = fan;
-      renderOverlay();
-    }
+  if (!overlay || !overlayTheme) return;
+  // a new track drops the previous track's lines, even when the new one has none yet
+  const fan = currentLyrics();
+  if ((fan?.trackId ?? null) !== (overlayFan?.trackId ?? null)) {
+    overlayFan = fan;
+    renderOverlay();
   }
 });
 doc.addEventListener("liner-web-lyrics", (e) => {
   const id = (e as CustomEvent<string>).detail;
-  if (overlay && overlayTheme && overlayFan?.trackId === id) {
-    overlayFan = w.__linerFanLyrics?.get(id) ?? overlayFan;
+  if (overlay && overlayTheme && currentTrackId() === id) {
+    overlayFan = w.__linerFanLyrics?.get(id) ?? null;
     renderOverlay();
   }
   if (translatePanel && activePanel === translatePanel && currentTrackId() === id) renderTranslatePanel();
@@ -1026,7 +1074,7 @@ function scanDom(): void {
   scanScheduled = false;
   try {
     injectSidebar();
-    injectPlayerTools();
+    injectNotchTools();
   } catch {
     /* injection is best-effort */
   }
