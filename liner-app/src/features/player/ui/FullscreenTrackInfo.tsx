@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { useIsTrackLiked, useToggleTrackLike } from "@/features/library/hooks";
 import { ArtistAvatar, ArtistLink } from "@/features/artist";
@@ -8,6 +8,7 @@ import { ScrollableText } from "@/shared/ui";
 import { usePlayerStore } from "../store/playerStore";
 import { cn } from "@/shared/lib";
 import { LikeMorphIcon } from "./LikeMorphIcon";
+import { launchLikeBurst } from "./LikeBurst";
 
 interface FullscreenTrackInfoProps {
   onClose?: () => void;
@@ -22,10 +23,15 @@ export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
   const isLiked = useIsTrackLiked(track?.id);
   const toggleLike = useToggleTrackLike();
 
+  const likeButtonRef = useRef<HTMLButtonElement>(null);
+
   const handleLikeToggle = useCallback(() => {
     if (!track) return;
+    // Mochy-style like burst: the heart leaves THIS button's box, thumps red
+    // at the centre of the screen and dives back into it. Unliking is quiet.
+    if (!isLiked) launchLikeBurst(likeButtonRef.current);
     toggleLike(track.id);
-  }, [track, toggleLike]);
+  }, [track, isLiked, toggleLike]);
 
   return (
     <div className="flex w-full items-center gap-[12px]">
@@ -71,6 +77,7 @@ export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
 
       {!isLocal && (
         <button
+          ref={likeButtonRef}
           type="button"
           aria-label={isLiked ? t("common.unlike") : t("common.like")}
           onClick={handleLikeToggle}
