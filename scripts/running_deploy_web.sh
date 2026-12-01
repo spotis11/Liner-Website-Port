@@ -81,7 +81,11 @@ notify_discord() {
           {type: 2, style: 5, label: "View commit", url: $commit_url}
         ]
       }]}' > /tmp/liner-deploy-webhook.json 2>/dev/null || return 0
-  curl -sS -H 'content-type: application/json' --data-binary @/tmp/liner-deploy-webhook.json "$WEBHOOK_URL" >/dev/null 2>&1 \
+  # with_components=true: non-application-owned webhooks IGNORE the
+  # components field without it (Discord docs, execute-webhook) — that was
+  # the real reason the buttons never rendered; style-5 link buttons are
+  # non-interactive and are allowed with the param.
+  curl -sS -H 'content-type: application/json' --data-binary @/tmp/liner-deploy-webhook.json "${WEBHOOK_URL}?with_components=true" >/dev/null 2>&1 \
     || echo "discord webhook post failed (non-fatal)" >&2
   rm -f /tmp/liner-deploy-webhook.json
 }

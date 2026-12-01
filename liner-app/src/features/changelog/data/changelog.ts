@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.9",
+    date: "2026-12-02",
+    title: "Deploy embed buttons actually render now",
+    entries: [
+      {
+        type: "fixed",
+        text: "The deploy announcement's Open Liner / View commit buttons still didn't show: Discord silently ignores the components field on non-application-owned webhooks unless the request carries with_components=true. The deploy script now sends that param — the two link buttons render for real.",
+      },
+    ],
+  },
+  {
     version: "2.2.8",
     date: "2026-12-01",
     title: "One changelog, deploy posts with links, optional boot splash",
