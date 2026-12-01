@@ -1,37 +1,18 @@
-import { useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
-import { useIsTrackLiked, useToggleTrackLike } from "@/features/library/hooks";
 import { ArtistAvatar, ArtistLink } from "@/features/artist";
 import { isLocalTrackId } from "@/shared/media/local";
-import { useTranslation } from "@/languages";
 import { ScrollableText } from "@/shared/ui";
 import { usePlayerStore } from "../store/playerStore";
-import { cn } from "@/shared/lib";
-import { LikeMorphIcon } from "./LikeMorphIcon";
-import { launchLikeBurst } from "./LikeBurst";
 
 interface FullscreenTrackInfoProps {
   onClose?: () => void;
 }
 
 export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
-  const { t } = useTranslation();
   const location = useLocation();
   const track = usePlayerStore((s) => s.currentTrack);
 
   const isLocal = isLocalTrackId(track?.id);
-  const isLiked = useIsTrackLiked(track?.id);
-  const toggleLike = useToggleTrackLike();
-
-  const likeButtonRef = useRef<HTMLButtonElement>(null);
-
-  const handleLikeToggle = useCallback(() => {
-    if (!track) return;
-    // Mochy-style like burst: the heart leaves THIS button's box, thumps red
-    // at the centre of the screen and dives back into it. Unliking is quiet.
-    if (!isLiked) launchLikeBurst(likeButtonRef.current);
-    toggleLike(track.id);
-  }, [track, isLiked, toggleLike]);
 
   return (
     <div className="flex w-full items-center gap-[12px]">
@@ -74,21 +55,6 @@ export function FullscreenTrackInfo({ onClose }: FullscreenTrackInfoProps) {
           />
         </p>
       </div>
-
-      {!isLocal && (
-        <button
-          ref={likeButtonRef}
-          type="button"
-          aria-label={isLiked ? t("common.unlike") : t("common.like")}
-          onClick={handleLikeToggle}
-          className={cn(
-            "relative inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11px] border-none bg-white/[0.06] cursor-pointer text-white transition-colors duration-200 ease-out hover:bg-white/[0.12] active:scale-[0.92]",
-            "backdrop-blur-xl backdrop-brightness-[1.15]",
-          )}
-        >
-          <LikeMorphIcon liked={Boolean(isLiked)} size={20} />
-        </button>
-      )}
     </div>
   );
 }
