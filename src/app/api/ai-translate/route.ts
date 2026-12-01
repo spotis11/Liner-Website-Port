@@ -6,7 +6,7 @@
 // why the first version "wasn't translating"). This route runs the
 // translation on our own server via the platform's LLM SDK.
 //
-// Input:  { lines: string[], targetLang: string }
+// Input:  { lines: string[], targetLang: string, title?: string, artist?: string }
 // Output: { lines: string[] }  — aligned 1:1 with the input.
 
 import { NextRequest } from "next/server";
@@ -21,11 +21,19 @@ const MAX_LINES = 160;
 const MAX_LINE_CHARS = 600;
 
 // The whole song in ONE completion was the latency killer: a 60-line song
-// made the model emit ~60 lines serially (10–20 s wall time). Chunks of
-// ~24 lines complete in a few seconds each, and running several at once
-// keeps the wall time near a single chunk's round-trip.
-const LLM_CHUNK_SIZE = 24;
-const LLM_CONCURRENCY = 4;
+// made the model emit ~60 lines serially (10–20 s wall time). Output tokens
+// drive the round-trip, so smaller chunks finish sooner; running all of them
+// at once keeps the wall time near one small chunk's round-trip. Each chunk
+// still sees the whole song as read-only context (see buildChunkMessages),
+// so smaller chunks do not cost consistency.
+const LLM_CHUNK_SIZE = 12;
+const LLM_CONCURRENCY = 8;
+
+// Read-only song context sent with every chunk. Above this many characters
+// the context falls back to a window of neighbouring lines around the chunk.
+const CONTEXT_FULL_SONG_CHARS = 12_000;
+const CONTEXT_WINDOW_LINES = 8;
+const HINT_MAX_CHARS = 200;
 
 // One SDK client for the process. ZAI.create() pays connection/setup cost
 // on every call; keeping the instance around turns repeat requests into a
@@ -53,12 +61,40 @@ const resultCache = new Map<string, string[]>();
 // cached entries wrong (e.g. the system-prompt-role / alignment fixes below).
 // Rotating the namespace retires stale entries instead of trying to
 // selectively invalidate them.
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 
-function resultCacheKey(lines: string[], targetLang: string): string {
+function resultCacheKey(
+  lines: string[],
+  targetLang: string,
+  hints: SongHints,
+): string {
   return createHash("sha256")
-    .update(`${CACHE_VERSION}\u0000${targetLang}\u0000${JSON.stringify(lines)}`)
+    .update(
+      `${CACHE_VERSION}\u0000${targetLang}\u0000${hints.title}\u0000${hints.artist}\u0000${JSON.stringify(lines)}`,
+    )
     .digest("hex");
+}
+
+interface SongHints {
+  title: string;
+  artist: string;
+}
+
+function cleanHint(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\r\n\t]+/g, " ").trim().slice(0, HINT_MAX_CHARS);
+}
+
+// The model is told the target as a language name ("Russian", not "ru"),
+// which steers it harder than a bare code. Falls back to the code itself.
+function targetLanguageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(code);
+    if (name && name.toLowerCase() !== code.toLowerCase()) return name;
+  } catch {
+    // not a language tag Intl knows — keep the code
+  }
+  return code;
 }
 
 // Prompt tuned per the singable-lyrics-translation research (EACL 2026 SRW
@@ -69,19 +105,67 @@ function resultCacheKey(lines: string[], targetLang: string): string {
 // output, keep slang/interjections idiomatic, keep proper nouns and repeated
 // hooks consistent across the whole song.
 const SYSTEM_PROMPT =
-  "You are Liner AI, an expert song lyric translator. You receive a JSON " +
-  "array of lyric lines (detect the source language yourself). Translate " +
-  "every line into the requested target language. HARD CONSTRAINTS: return " +
-  "the SAME number of items, same order, one translated line per input " +
-  "line — never merge, split, skip, or add lines, and never answer with " +
-  "the original text unless the line is already in the target language. " +
-  "QUALITY: translate the meaning, not word-for-word — a native speaker " +
-  "should hear it as something a person would actually sing or say. Keep " +
-  "slang, interjections and emotional tone idiomatic; keep proper nouns " +
-  "(names, places, brands) as-is; use the same wording for a repeated " +
-  "chorus line every time it repeats. Keep each line short enough to fit " +
-  "the song's rhythm. " +
+  "You are Liner AI, an expert song lyric translator. The user message gives " +
+  "the song's title and artist when known, the target language, a read-only " +
+  "copy of the whole song, and then the lines you must translate. Detect the " +
+  "source language yourself. " +
+  "HARD CONSTRAINTS: translate ONLY the lines listed under 'Translate these'. " +
+  "Return exactly that many items, same order, one translated line per input " +
+  "line — never merge, split, skip, or add lines, never translate the context " +
+  "copy, and never answer with the original text unless the line is already " +
+  "in the target language. " +
+  "ACCURACY: first read the whole song to understand who is speaking, to whom, " +
+  "the tense and the mood, then translate each line for its meaning in that " +
+  "context. Do not drop or invent content, and do not add explanations or " +
+  "notes. Resolve idioms and slang to what they mean, not word-for-word. " +
+  "Keep proper nouns (names, places, brands) as they are. Use one consistent " +
+  "rendering for a term or a repeated chorus line everywhere it appears. " +
+  "Keep interjections and ad-libs (oh, yeah, la la) as natural ad-libs. " +
+  "SINGABILITY: write it as a native speaker would sing or say it, with lines " +
+  "short enough to fit the song's rhythm. " +
   'Respond with ONLY a raw JSON array of translated strings, e.g. ["...", "..."]. No markdown fences, no explanations.';
+
+interface ChunkArgs {
+  slice: string[];
+  allLines: string[];
+  startIndex: number;
+  targetLang: string;
+  hints: SongHints;
+}
+
+// Builds the chat messages for one chunk. The whole song (or, for a long
+// song, a window of neighbouring lines) rides along as read-only context so
+// pronouns, names and repeated hooks resolve the same way in every chunk
+// even though the chunks run in parallel.
+function buildChunkMessages({
+  slice,
+  allLines,
+  startIndex,
+  targetLang,
+  hints,
+}: ChunkArgs): { role: "system" | "user"; content: string }[] {
+  const endIndex = startIndex + slice.length;
+  const wholeSong = JSON.stringify(allLines);
+  const context =
+    wholeSong.length <= CONTEXT_FULL_SONG_CHARS
+      ? allLines
+      : allLines.slice(
+          Math.max(0, startIndex - CONTEXT_WINDOW_LINES),
+          Math.min(allLines.length, endIndex + CONTEXT_WINDOW_LINES),
+        );
+  const header = [
+    hints.title || hints.artist
+      ? `Song: ${hints.title ? `"${hints.title}"` : "unknown title"}${hints.artist ? ` by ${hints.artist}` : ""}.`
+      : "Song: unknown.",
+    `Target language: ${targetLanguageName(targetLang)} (${targetLang}).`,
+    `Context, read-only (do NOT translate):\n${JSON.stringify(context)}`,
+    `Translate these ${slice.length} lines, in order, and return exactly ${slice.length} items:\n${JSON.stringify(slice)}`,
+  ];
+  return [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: header.join("\n") },
+  ];
+}
 
 // --- MyMemory fallback -----------------------------------------------------
 // Reachable from hosting datacenters where the platform LLM endpoint is not
@@ -214,7 +298,12 @@ function extractJsonArray(raw: string): string[] | null {
 export async function POST(request: NextRequest) {
   const gate = await maintenanceGate();
   if (gate) return gate;
-  let body: { lines?: unknown; targetLang?: unknown };
+  let body: {
+    lines?: unknown;
+    targetLang?: unknown;
+    title?: unknown;
+    artist?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -239,7 +328,12 @@ export async function POST(request: NextRequest) {
       ? body.targetLang.trim().slice(0, 32)
       : "en";
 
-  const cacheKey = resultCacheKey(lines, targetLang);
+  const hints: SongHints = {
+    title: cleanHint(body.title),
+    artist: cleanHint(body.artist),
+  };
+
+  const cacheKey = resultCacheKey(lines, targetLang, hints);
   const cached = resultCache.get(cacheKey);
   if (cached) {
     // LRU bump: re-insert so the entry counts as freshly used
@@ -271,47 +365,70 @@ export async function POST(request: NextRequest) {
   const chunkOk: boolean[] = new Array(chunkIndexes.length).fill(false);
   let firstSdkError: string | null = null;
 
-  const translateChunk = async (indexes: number[]): Promise<boolean> => {
+  // "ok" — the chunk landed; "misaligned" — the model answered with the wrong
+  // number of lines (worth a split retry); "failed" — transport, timeout or
+  // SDK error (retrying just repeats the wait, so it goes straight to the next hop).
+  type ChunkStatus = "ok" | "misaligned" | "failed";
+
+  const translateChunk = async (indexes: number[]): Promise<ChunkStatus> => {
     const slice = indexes.map((i) => lines[i]);
-    if (slice.every((line) => !line.trim())) return true; // nothing to do
+    if (slice.every((line) => !line.trim())) return "ok"; // nothing to do
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const zai = await getZai();
       const completion = await Promise.race([
         zai.chat.completions.create({
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            {
-              role: "user",
-              content: `Target language: ${targetLang}.\nLines:\n${JSON.stringify(slice)}`,
-            },
-          ],
+          messages: buildChunkMessages({
+            slice,
+            allLines: lines,
+            startIndex: indexes[0],
+            targetLang,
+            hints,
+          }),
           temperature: 0.2,
           thinking: { type: "disabled" },
         }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("zai timeout")), LLM_TIMEOUT_MS),
-        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("zai timeout")),
+            LLM_TIMEOUT_MS,
+          );
+        }),
       ]);
       const content = completion.choices[0]?.message?.content;
       const parsed =
         typeof content === "string" ? extractJsonArray(content) : null;
       // Reject a misaligned response instead of silently letting every line
-      // after a merge/drop shift by index — this chunk falls to MyMemory.
-      if (!parsed || parsed.length !== slice.length) return false;
+      // after a merge/drop shift by index.
+      if (!parsed || parsed.length !== slice.length) return "misaligned";
       indexes.forEach((lineIndex, i) => {
         const value = parsed[i];
         if (typeof value === "string" && value.trim()) {
           translated[lineIndex] = value.trim();
         }
       });
-      return true;
+      return "ok";
     } catch (error) {
       if (!firstSdkError) {
         firstSdkError =
           error instanceof Error ? error.message : "translator unavailable";
       }
-      return false;
+      return "failed";
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
+  };
+
+  // A misaligned chunk is split in two and both halves retried in parallel.
+  // Shorter answers align far more reliably, and this only runs on the
+  // failure path, so the common case keeps its single round-trip.
+  const translateChunkWithRetry = async (indexes: number[]): Promise<boolean> => {
+    const first = await translateChunk(indexes);
+    if (first !== "misaligned" || indexes.length < 2) return first === "ok";
+    const mid = Math.ceil(indexes.length / 2);
+    const halves = [indexes.slice(0, mid), indexes.slice(mid)];
+    const results = await Promise.all(halves.map((half) => translateChunk(half)));
+    return results.every((status) => status === "ok");
   };
 
   if (Date.now() < sdkCooldownUntil) {
@@ -324,7 +441,7 @@ export async function POST(request: NextRequest) {
         { length: Math.min(LLM_CONCURRENCY, queue.length) },
         async () => {
           for (let k = queue.shift(); k !== undefined; k = queue.shift()) {
-            chunkOk[k] = await translateChunk(chunkIndexes[k]);
+            chunkOk[k] = await translateChunkWithRetry(chunkIndexes[k]);
           }
         },
       ),
