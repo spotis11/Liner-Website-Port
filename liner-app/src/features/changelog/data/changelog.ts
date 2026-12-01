@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.8",
+    date: "2026-12-01",
+    title: "One changelog, deploy posts with links, optional boot splash",
+    entries: [
+      {
+        type: "fixed",
+        text: "The sidebar showed the Changelog button twice — the fan layer still injected its own next to the app's native one. The duplicate is gone: one Changelog button, opening the app's own release notes.",
+      },
+      {
+        type: "fixed",
+        text: "Deploy announcements in Discord now carry two real link buttons — Open Liner (straight to the site) and View commit (the commit on GitHub). Link buttons are accepted on incoming webhooks after all; the earlier \"buttons are dropped\" claim came from a bad test, and the copy links are gone now that real buttons render.",
+      },
+      {
+        type: "added",
+        text: "Appearance → boot splash: an optional Liner loading screen with the wordmark, a busy ring and cycling status lines. Off by default — turn it on in Settings → Appearance.",
+      },
+    ],
+  },
+  {
     version: "2.2.7",
     date: "2026-12-01",
     title: "Last.fm scrobbling lands in Settings",
@@ -33,7 +52,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       },
       {
         type: "changed",
-        text: "Deployments announce themselves: every finished running.sh deploy now posts the deployment id, the GitHub commit behind it and the newest changelog entries to Discord, with Visit Liner / Visit running.sh buttons.",
+        text: "Deployments announce themselves: every finished running.sh deploy now posts the deployment id, the GitHub commit behind it and the newest changelog entries to Discord, with links to the site and running.sh.",
       },
     ],
   },

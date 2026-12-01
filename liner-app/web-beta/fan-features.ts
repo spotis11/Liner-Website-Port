@@ -113,8 +113,6 @@ function svgIcon(paths: string, extra = ""): SVGSVGElement {
   return svg;
 }
 
-const ICON_HISTORY =
-  "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8|M3 3v5h5|M12 7v5l4 2";
 const ICON_TRANSLATE =
   "M4 5h7|M9 3v2c0 4.4-2.7 7.5-6 8.5|M6 5c0 4 2.5 7 7 8.5|M13 21l4.5-11L22 21|M14.8 17h5.4";
 const ICON_STYLES =
@@ -320,62 +318,8 @@ function registerLyrics(fan: FanLyrics): void {
 }
 
 // ---------------------------------------------------------------------------
-// 1) changelog — native sidebar item + modal
-// ---------------------------------------------------------------------------
-
-type Release = { version: string; date: string; title: string; entries: { type: string; text: string }[] };
-const SEEN_KEY = "liner_web_seen_changelog";
-let newestVersion = "";
-let releases: Release[] = [];
-
-async function loadChangelog(): Promise<void> {
-  if (releases.length) return;
-  try {
-    const res = await fetch("/liner/fan/changelog.json");
-    if (!res.ok) return;
-    releases = (await res.json()) as Release[];
-    newestVersion = releases[0]?.version ?? "";
-  } catch {
-    /* changelog stays empty on failure */
-  }
-}
-
-function changelogUnseen(): boolean {
-  return Boolean(newestVersion) && lsGet(SEEN_KEY) !== newestVersion;
-}
-
-function openChangelog(): void {
-  loadChangelog().then(() => {
-    if (newestVersion) lsSet(SEEN_KEY, newestVersion);
-    refreshSidebarDot();
-    const panel = el("div", {
-      class: "lf-panel",
-      style: "width:min(480px,92vw);max-height:min(78vh,720px);left:50%;top:50%;transform:translate(-50%,-50%)",
-    },
-      el("div", { class: "lf-head" },
-        el("div", {},
-          el("h2", { text: "Changelog" }),
-          el("div", { class: "lf-status", text: `${releases.length} releases` })),
-        el("button", { class: "lf-close", text: "✕" })),
-      el("div", { class: "lf-body" },
-        releases.map((r) =>
-          el("div", { class: "lf-release" },
-            el("div", {},
-              el("span", { class: "lf-ver", text: `v${r.version}` }),
-              el("span", { class: "lf-date", text: r.date })),
-            el("div", { class: "lf-title", text: r.title }),
-            r.entries.map((e) =>
-              el("div", { class: "lf-entry" },
-                el("span", { class: `lf-badge ${e.type}`, text: e.type }),
-                el("span", { text: e.text })))))));
-    openLayer(panel);
-  });
-}
-
-// ---------------------------------------------------------------------------
 // shared modal layer
 // ---------------------------------------------------------------------------
-
 let backdrop: HTMLDivElement | null = null;
 let activePanel: HTMLElement | null = null;
 
@@ -874,69 +818,9 @@ function openStyles(): void {
 
 // ---------------------------------------------------------------------------
 // native injections — the beta's own surfaces, beta's own styling
+// (the changelog sidebar button lives in the app itself now — the fan layer
+// used to inject a second one and the rail showed the changelog twice)
 // ---------------------------------------------------------------------------
-
-/** Beta nav-rail icon button (44×36, rounded-9) with a History icon. */
-function buildSidebarItem(): HTMLElement {
-  const item = el("div", {
-    "data-liner-fan": "changelog",
-    class: "relative inline-flex items-center justify-center",
-  });
-  const button = el("button", {
-    class: "group relative inline-flex h-[36px] w-[44px] items-center justify-center rounded-[9px] border-0 p-0 cursor-pointer active:scale-[0.96] transition-[background-color,transform] duration-150 bg-transparent hover:bg-white/[0.06]",
-    "aria-label": "Changelog",
-  });
-  button.appendChild(svgIcon(ICON_HISTORY, "relative z-10 text-text-primary opacity-65 transition-opacity duration-150"));
-  button.addEventListener("click", (e) => {
-    e.preventDefault();
-    openChangelog();
-  });
-  button.addEventListener("mouseenter", (e) => showTooltip("Changelog", e));
-  button.addEventListener("mousemove", (e) => moveTooltip(e));
-  button.addEventListener("mouseleave", hideTooltip);
-  item.appendChild(button);
-  const dot = el("span", {
-    "data-liner-fan": "changelog-dot",
-    style: "position:absolute;top:2px;right:3px;width:8px;height:8px;border-radius:50%;background:#8fe36b;border:1.5px solid rgba(0,0,0,.5);display:none;z-index:20",
-  });
-  item.appendChild(dot);
-  return item;
-}
-
-let tooltipNode: HTMLElement | null = null;
-
-function showTooltip(text: string, e: MouseEvent): void {
-  hideTooltip();
-  tooltipNode = el("div", { class: "lf-tooltip", text });
-  doc.body.appendChild(tooltipNode);
-  moveTooltip(e);
-}
-function moveTooltip(e: MouseEvent): void {
-  if (!tooltipNode) return;
-  const x = Math.min(e.clientX + 12, window.innerWidth - tooltipNode.offsetWidth - 8);
-  tooltipNode.style.left = `${x}px`;
-  tooltipNode.style.top = `${e.clientY - 34}px`;
-}
-function hideTooltip(): void {
-  tooltipNode?.remove();
-  tooltipNode = null;
-}
-
-function refreshSidebarDot(): void {
-  const dot = doc.querySelector('[data-liner-fan="changelog-dot"]') as HTMLElement | null;
-  if (dot) dot.style.display = changelogUnseen() ? "" : "none";
-}
-
-function injectSidebar(): void {
-  const nav = doc.querySelector("nav");
-  if (!nav) return;
-  if (nav.querySelector('[data-liner-fan="changelog"]')) {
-    refreshSidebarDot();
-    return;
-  }
-  void loadChangelog().then(refreshSidebarDot);
-  nav.appendChild(buildSidebarItem());
-}
 
 /** The fullscreen player's top-center lyrics-offset pill container. */
 function offsetPillContainer(): HTMLElement | null {
@@ -1073,7 +957,6 @@ let scanScheduled = false;
 function scanDom(): void {
   scanScheduled = false;
   try {
-    injectSidebar();
     injectNotchTools();
   } catch {
     /* injection is best-effort */

@@ -16,8 +16,11 @@ envval() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr
 
 # Discord announcement: when a deployment settles, post "New update from Liner
 # Website Port" with the deployment id/status, the GitHub commit behind it and
-# the newest changelog release, plus Visit Liner / Visit running.sh link
-# buttons. The webhook URL lives in .secrets and is never printed.
+# the newest changelog release, plus TWO real link buttons — Open Liner and
+# View commit. Incoming webhooks DO accept style-5 link components (verified
+# 200 against the live webhook, 2026-12-01; the earlier "buttons are dropped"
+# claim came from a bad test — the probe message was deleted right after).
+# The webhook URL lives in .secrets and is never printed.
 WEBHOOK_URL=$(cat "$ROOT/.secrets/deploy_webhook_url" 2>/dev/null || true)
 SITE_URL="https://liner-web-liner-bot-f3eq.running.sh"
 FORUM_URL="https://running.sh"
@@ -74,8 +77,8 @@ notify_discord() {
       components: [{
         type: 1,
         components: [
-          {type: 2, style: 5, label: "Visit Liner", url: $site},
-          {type: 2, style: 5, label: "Visit running.sh", url: $forum}
+          {type: 2, style: 5, label: "Open Liner", url: $site},
+          {type: 2, style: 5, label: "View commit", url: $commit_url}
         ]
       }]}' > /tmp/liner-deploy-webhook.json 2>/dev/null || return 0
   curl -sS -H 'content-type: application/json' --data-binary @/tmp/liner-deploy-webhook.json "$WEBHOOK_URL" >/dev/null 2>&1 \
