@@ -21,6 +21,7 @@ import {
   useAiTranslateStore,
   translationCacheKey,
 } from "./aiTranslateStore";
+import type { SubtitleTranslation } from "../canvas/types";
 
 function normalizeText(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -64,7 +65,12 @@ export function useCanvasTranslatedLyrics(): Lyric[] {
         return line;
       }
       merged += 1;
-      return { ...line, translation: { text: translated.trim(), lang: targetLang } };
+      const translation: SubtitleTranslation = {
+        text: translated.trim(),
+        lang: targetLang,
+        wordMap: cached.wordMaps?.[index] ?? null,
+      };
+      return { ...line, translation };
     });
     return merged > 0 ? next : lyrics;
   }, [enabled, trackId, provider, targetLang, cachedEntry, lyrics]);

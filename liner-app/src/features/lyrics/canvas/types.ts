@@ -8,6 +8,17 @@ export interface LyricToken {
   space: boolean;
 }
 
+/**
+ * A translation as the canvas reads it. `wordMap`, when present, holds one
+ * sung-word index per translated word (see aiTranslate/wordAlignment.ts);
+ * null or absent means the translation is not aligned to the sung words.
+ */
+export interface SubtitleTranslation {
+  text: string;
+  lang: string;
+  wordMap?: number[] | null;
+}
+
 export interface LyricLineModel {
   startMs: number;
   durationMs: number;
@@ -18,6 +29,8 @@ export interface LyricLineModel {
   instrumental: boolean;
   tokens: LyricToken[];
   subtitle: string | null;
+  /** sung-word index per subtitle word; null when the subtitle is not aligned */
+  subtitleMap: number[] | null;
 }
 
 export interface LyricsModel {

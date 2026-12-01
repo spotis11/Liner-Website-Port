@@ -16,6 +16,12 @@ export const AI_TRANSLATE_STORAGE_KEY = "liner_ai_translate_v1";
 export interface CachedTranslation {
   lines: string[];
   at: number;
+  /**
+   * Per translated line: one sung-word index per translated word (see
+   * wordAlignment.ts). Absent until alignment has run for this entry; null
+   * for a line that has no usable alignment.
+   */
+  wordMaps?: (number[] | null)[];
 }
 
 const CACHE_MAX_TRACKS = 40;
@@ -48,6 +54,16 @@ interface AiTranslateState {
   setModel: (provider: AiProviderId, model: string) => void;
   setOllamaUrl: (url: string) => void;
   cacheTranslation: (cacheKey: string, lines: string[]) => void;
+  /**
+   * Attaches word maps to a cached entry, but only while the entry still holds
+   * exactly `lines` — a re-fetch or a provider switch in the meantime makes the
+   * maps describe different text, so they are dropped.
+   */
+  attachWordMaps: (
+    cacheKey: string,
+    lines: string[],
+    wordMaps: (number[] | null)[],
+  ) => void;
   /** drop one stale entry (e.g. aligned against a different lyric set) */
   clearCacheEntry: (cacheKey: string) => void;
   setPendingKey: (key: string | null) => void;
@@ -124,6 +140,15 @@ export const useAiTranslateStore = create<AiTranslateState>()(
               .forEach((k) => delete next[k]);
           }
           return { cache: next };
+        }),
+      attachWordMaps: (cacheKey, lines, wordMaps) =>
+        set((state) => {
+          const entry = state.cache[cacheKey];
+          if (!entry || entry.lines.length !== lines.length) return {};
+          if (entry.lines.some((line, index) => line !== lines[index])) return {};
+          return {
+            cache: { ...state.cache, [cacheKey]: { ...entry, wordMaps } },
+          };
         }),
       clearCacheEntry: (cacheKey) =>
         set((state) => {

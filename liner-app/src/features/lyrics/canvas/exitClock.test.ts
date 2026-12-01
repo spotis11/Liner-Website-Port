@@ -23,6 +23,7 @@ function line(): LyricLineModel {
       },
     ],
     subtitle: null,
+    subtitleMap: null,
   };
 }
 

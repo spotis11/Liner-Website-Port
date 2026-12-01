@@ -1,6 +1,7 @@
 import { drawToken, white } from "./drawWord";
 import { backgroundFont, mainFont, subtitleFont } from "./fonts";
 import { tokenHighlight } from "./timing";
+import { subtitleSlots } from "./subtitleTiming";
 import type { LineLayout, LyricsTypography } from "./types";
 
 const INACTIVE_ALPHA = 0.3;
@@ -44,35 +45,28 @@ export function drawLine(
   if (layout.subtitle.length === 0) return;
   ctx.font = subtitleFont(type);
   // AI translations sing word-by-word. A translation has no per-word timing
-  // of its own, and its word count rarely matches the sung line, so each
-  // subtitle word gets a slot in the line's own sung span, sized by its
-  // character share. The words then sweep and glow in order across the
-  // whole line instead of jumping between unrelated sung words. Before the
-  // line starts and on untimed sheets words keep the static resting alpha.
-  const span = Math.max(1, line.durationMs);
-  const totalChars = layout.subtitle.reduce(
-    (sum, word) => sum + Math.max(1, [...word.text].length),
-    0,
-  );
-  let consumed = 0;
-  layout.subtitle.forEach((word) => {
+  // of its own: when a word map ties each translated word to a sung word, the
+  // word sweeps during that sung word; otherwise the words share the line's
+  // span by character count (see subtitleTiming.ts). Either way the words
+  // sweep and glow in order. Before the line starts and on untimed sheets
+  // words keep the static resting alpha.
+  const words = layout.subtitle.map((word) => word.text);
+  const slots = subtitleSlots(line, words);
+  layout.subtitle.forEach((word, index) => {
     const y = Math.round((top + word.baseline) * dpr) / dpr;
     // the subtitle row draws and sweeps in ITS OWN direction, not the
     // original line's (see layoutSubtitle / direction.ts)
     ctx.direction = word.rtl ? "rtl" : "ltr";
-    const chars = Math.max(1, [...word.text].length);
-    const slotStart = line.startMs + (consumed / totalChars) * span;
-    const slotLength = (chars / totalChars) * span;
-    consumed += chars;
     if (!timed) {
       ctx.fillStyle = white(SUBTITLE_ALPHA);
       ctx.fillText(word.text, word.x, y);
       return;
     }
+    const slot = slots[index];
     const synthetic = {
       text: word.text,
-      startMs: slotStart,
-      durationMs: Math.max(1, slotLength),
+      startMs: slot.startMs,
+      durationMs: Math.max(1, slot.durationMs),
       background: false,
       space: false,
     };

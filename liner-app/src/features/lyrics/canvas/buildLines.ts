@@ -1,7 +1,12 @@
 import type { Lyric } from "@braccato/parsers";
 import { isRtl } from "./direction";
 import { lineSyncedParts, tokenize } from "./tokens";
-import type { LineAlign, LyricLineModel, LyricsModel } from "./types";
+import type {
+  LineAlign,
+  LyricLineModel,
+  LyricsModel,
+  SubtitleTranslation,
+} from "./types";
 
 const RICHSYNC_SHIFT_MS = 150;
 const LINE_SYNC_SHIFT_MS = 115;
@@ -22,6 +27,14 @@ function hasTimedParts(lyrics: Lyric[]): boolean {
 function subtitleOf(line: Lyric): string | null {
   const text = line.translation?.text ?? line.romanization ?? null;
   return text && text.trim() ? text.trim() : null;
+}
+
+// The translation's word map only means something on a word-timed line: a
+// line-synced sheet has no real word timing for the map to point at.
+function subtitleMapOf(line: Lyric): number[] | null {
+  if (line.parts?.some((part) => part.durationMs !== 0) !== true) return null;
+  const translation = line.translation as SubtitleTranslation | undefined;
+  return translation?.wordMap ?? null;
 }
 
 function hasTiming(lyrics: Lyric[]): boolean {
@@ -45,6 +58,7 @@ export function buildLines(lyrics: Lyric[]): LyricsModel {
       instrumental: Boolean(line.isInstrumental),
       tokens: line.isInstrumental ? [] : tokenize(parts),
       subtitle: subtitleOf(line),
+      subtitleMap: subtitleMapOf(line),
     };
   });
   return {

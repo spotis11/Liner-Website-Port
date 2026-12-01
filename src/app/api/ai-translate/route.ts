@@ -11,8 +11,8 @@
 
 import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
-import ZAI from "z-ai-web-dev-sdk";
 import { maintenanceGate } from "@/lib/maintenance";
+import { getZai } from "@/lib/zaiClient";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -34,19 +34,6 @@ const LLM_CONCURRENCY = 8;
 const CONTEXT_FULL_SONG_CHARS = 12_000;
 const CONTEXT_WINDOW_LINES = 8;
 const HINT_MAX_CHARS = 200;
-
-// One SDK client for the process. ZAI.create() pays connection/setup cost
-// on every call; keeping the instance around turns repeat requests into a
-// single model round-trip instead of setup + round-trip. Warm it at module
-// load so the FIRST user request doesn't pay setup + round-trip either.
-let zaiClient: Awaited<ReturnType<typeof ZAI.create>> | null = null;
-async function getZai() {
-  if (!zaiClient) zaiClient = await ZAI.create();
-  return zaiClient;
-}
-getZai().catch(() => {
-  /* warmup is best-effort; the request path retries */
-});
 
 // Warm result cache. Lyric text is deterministic input — the same song in
 // the same language always maps to the same answer, so a finished

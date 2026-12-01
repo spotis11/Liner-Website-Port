@@ -24,6 +24,7 @@ import {
 import { translateLines, providerIsReady, TranslationError } from "./translate";
 import type { TranslateConfig } from "./translate";
 import { isNoopLinesTranslation } from "./lyricsLanguage";
+import { ensureWordMaps } from "./wordAlignment";
 
 // In-flight translation requests, keyed by cache key (track::provider::lang).
 // Module scope, NOT component state: the fullscreen lyrics view remounts on
@@ -106,6 +107,7 @@ export function ensureTranslation(
     // the lyrics rendered none of it).
     if (cached.lines.length === sourceLines.length) {
       if (reportErrors) store.setLastError(null);
+      ensureWordMaps(trackId, cacheKey);
       return;
     }
     store.clearCacheEntry(cacheKey);
@@ -138,6 +140,9 @@ export function ensureTranslation(
       // track's fetch, and dropping the result here used to throw away
       // finished work — going back to this song paid for it again
       after.cacheTranslation(cacheKey, translated);
+      // word-sync the new translation to the sung words in the background (no-op
+      // for line-synced lyrics); the canvas uses the map once it lands
+      ensureWordMaps(trackId, cacheKey);
       failureCounts.delete(cacheKey);
       if (after.pendingKey === cacheKey) after.setPendingKey(null);
     } catch (error) {
