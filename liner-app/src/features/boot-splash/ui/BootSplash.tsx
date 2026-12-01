@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AndroidFill } from "@mingcute/react";
 import { useTranslation } from "@/languages";
 import logo from "@/assets/logo.svg";
 import { useBootSplashStore } from "../store/bootSplashStore";
@@ -112,8 +113,9 @@ export function BootSplash() {
         </p>
       </div>
 
-      <p className="pb-[32px] text-[12px] text-white/60">
+      <p className="flex items-center gap-[6px] pb-[32px] text-[12px] text-white/60">
         {t("boot_splash.powered_by")}
+        <AndroidFill size={14} aria-hidden />
       </p>
     </div>
   );
