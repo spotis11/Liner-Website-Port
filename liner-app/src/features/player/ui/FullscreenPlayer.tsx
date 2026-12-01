@@ -220,15 +220,21 @@ export function FullscreenPlayer({
           <div
             className="flex-1 min-h-0 relative w-full h-full pl-2 pr-6"
             style={{
-              display: hasLyrics && lyricsVisible ? "flex" : "none",
+              // the canvas stays mounted across toggles — unmounting it made
+              // every off→on toggle rebuild the renderer, re-layout and wait
+              // for the first paint before the lyrics showed up
+              display: hasLyrics ? "flex" : "none",
             }}
           >
             <AnimatePresence initial={false}>
-              {hasLyrics && lyricsVisible && (
+              {hasLyrics && (
                 <motion.div
                   key={`lyrics-${currentTrackId}`}
                   initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
+                  animate={{
+                    opacity: lyricsVisible ? 1 : 0,
+                    pointerEvents: lyricsVisible ? "auto" : "none",
+                  }}
                   exit={{ opacity: 0, pointerEvents: "none" }}
                   transition={{ duration: 0.22, ease: "easeInOut" }}
                   className="absolute inset-0 flex flex-col"

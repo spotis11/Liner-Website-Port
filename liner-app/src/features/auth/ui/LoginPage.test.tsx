@@ -90,6 +90,12 @@ vi.mock("@/languages", () => {
     "login.btn_sign_in": "Sign in",
     "login.btn_signing_in": "Signing in…",
     "login.btn_create_account": "Create account",
+    "login.providers.discord": "Discord",
+    "login.providers.guest": "Guest",
+    "login.web_signup_title": "You can't create an account here",
+    "login.web_signup_body":
+      "The web port doesn't support sign-ups — create your account on tryliner.fun.",
+    "login.web_signup_cta": "Open tryliner.fun",
     "login.btn_creating_account": "Creating account…",
     "login.separator_or": "or",
     "login.have_account": "Already have an account?",
@@ -160,6 +166,9 @@ describe("LoginPage Multi-Step Registration Flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUsernameStatus.mockReturnValue("idle");
+    // the register form only exists behind the desktop bridge — the web port
+    // replaces it with the tryliner.fun notice (tested separately below)
+    (window as unknown as Record<string, unknown>).linerElectron = {};
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -172,6 +181,7 @@ describe("LoginPage Multi-Step Registration Flow", () => {
     if (container.parentNode) {
       container.parentNode.removeChild(container);
     }
+    delete (window as unknown as Record<string, unknown>).linerElectron;
   });
 
   it("renders in Login mode by default", async () => {
@@ -717,5 +727,51 @@ describe("LoginPage Multi-Step Registration Flow", () => {
     expect(container.querySelector("#auth-username-hint")?.textContent).toBe(
       "This username is free.",
     );
+  });
+});
+
+describe("LoginPage web-port sign-up notice", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUsernameStatus.mockReturnValue("idle");
+    // no linerElectron — the plain-browser web port
+    delete (window as unknown as Record<string, unknown>).linerElectron;
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    if (container.parentNode) {
+      container.parentNode.removeChild(container);
+    }
+  });
+
+  it("replaces the register form with the tryliner.fun notice", async () => {
+    await act(async () => {
+      root.render(<LoginPage />);
+    });
+
+    const createAccBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Create account"),
+    );
+    await act(async () => {
+      createAccBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain("You can't create an account here");
+    const link = container.querySelector("a");
+    expect(link?.getAttribute("href")).toBe("https://tryliner.fun");
+    // no register form on the web port — Discord and Guest still work
+    expect(container.querySelector("#auth-email")).toBeNull();
+    expect(container.querySelector("#auth-confirm")).toBeNull();
+    expect(container.textContent).toContain("Discord");
+    expect(container.textContent).toContain("Guest");
   });
 });

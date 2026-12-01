@@ -48,6 +48,11 @@ export function SettingsSidebar<T extends string>({
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t("settings.search_placeholder")}
           aria-label={t("settings.search_placeholder")}
+          // a plain unnamed text field invites browser autofill — the search
+          // box once came up pre-filled with the user's saved email and the
+          // suggestion could not be dismissed from the page
+          autoComplete="off"
+          name="liner-settings-search"
           className="!gap-[8px] !rounded-item !border-transparent !bg-fill"
           icon={<Search2Line size={14} className="text-text-tertiary" />}
           rightSlot={

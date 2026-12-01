@@ -19,6 +19,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.2.6",
+    date: "2026-12-01",
+    title: "Sign-up points the right way, logout responds instantly",
+    entries: [
+      {
+        type: "changed",
+        text: "Clicking \u201cCreate account\u201d on the web port now says plainly that accounts can't be created here \u2014 with a direct link to tryliner.fun (or the desktop app) instead of a form that goes nowhere.",
+      },
+      {
+        type: "fixed",
+        text: "Logging out no longer feels stuck: the login screen appears the moment you confirm, while the teardown finishes in the background.",
+      },
+      {
+        type: "fixed",
+        text: "Settings \u2192 Discord RPC: pasting an email into the token field now explains itself instead of failing with \u201cInvalid token (4004)\u201d, and the browser no longer autofills emails into the token field or the settings search box.",
+      },
+      {
+        type: "fixed",
+        text: "The lyrics pane shows up instantly when the Lyrics button is toggled back on \u2014 the canvas is no longer torn down and rebuilt on every toggle.",
+      },
+    ],
+  },
+  {
     version: "2.2.5",
     date: "2026-12-01",
     title: "The wave is back, Discord RPC works again, login no longer crashes",

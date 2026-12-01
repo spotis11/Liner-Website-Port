@@ -222,7 +222,6 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user });
   },
   logout: async () => {
-    await clearPlayback();
     try {
       window.linerElectron?.closeOverlay?.();
       window.linerElectron?.sendOverlayAction?.({ type: "closeOverlay" });
@@ -233,20 +232,31 @@ export const useAuthStore = create<AuthState>((set) => ({
     ) {
       window.location.hash = "#/";
     }
-    await clearAuthSession();
-    // intentional sign-out also retires the durable recovery bundle —
-    // a signed-out browser must never auto-reconnect the account
-    clearRecoveryBundle();
-    if (prefersSignOutWithLiner()) void signOutYoutube().catch(() => {});
-    queryCache.clear();
-    clearScreenCache();
-    clearPersistedScreenCache();
-    useSearchHistoryStore.getState().clearHistory();
-    await runSignOutTasks(SIGN_OUT_TASKS_TIMEOUT_MS);
+    // flip the UI FIRST: the login screen replaces the app immediately.
+    // the teardown (playback stop, server retire, cache clears) used to run
+    // before the status flip and took up to ~13s — which read as
+    // "logout does nothing" (guest sign-out felt permanently stuck).
     set({ status: "anonymous", user: null });
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("library:changed"));
     }
+    void (async () => {
+      try {
+        await clearAuthSession();
+        // intentional sign-out also retires the durable recovery bundle —
+        // a signed-out browser must never auto-reconnect the account
+        clearRecoveryBundle();
+        await clearPlayback();
+        if (prefersSignOutWithLiner()) void signOutYoutube().catch(() => {});
+        queryCache.clear();
+        clearScreenCache();
+        clearPersistedScreenCache();
+        useSearchHistoryStore.getState().clearHistory();
+        await runSignOutTasks(SIGN_OUT_TASKS_TIMEOUT_MS);
+      } catch (err) {
+        console.error("[auth] background sign-out cleanup failed:", err);
+      }
+    })();
   },
 }));
 

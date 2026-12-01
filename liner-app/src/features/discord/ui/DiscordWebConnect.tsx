@@ -14,18 +14,31 @@ export default function DiscordWebConnect() {
   const [status, setStatus] = useState<DiscordGatewayStatus>(discordGateway.getStatus());
   const [token, setToken] = useState("");
   const [savedToken] = useState(() => discordGateway.hasStoredToken());
+  const [localError, setLocalError] = useState("");
 
   useEffect(() => discordGateway.subscribe(setStatus), []);
 
   const handleConnect = () => {
-    if (!token.trim()) return;
-    discordGateway.connect(token);
+    const value = token.trim();
+    if (!value) return;
+    // the #1 mistake: pasting the account email instead of the token — it
+    // only ever ends in "Invalid token (4004)" from the gateway
+    if (value.includes("@")) {
+      setLocalError(
+        t("settings.discord.web.email_not_token") ||
+          "That looks like an email address — a Discord token never contains “@”. Copy the token itself (User Settings → Advanced → Developer Mode, then right-click the app → Copy Token).",
+      );
+      return;
+    }
+    setLocalError("");
+    discordGateway.connect(value);
     setToken("");
   };
 
   const handleDisconnect = () => {
     discordGateway.disconnect();
     setToken("");
+    setLocalError("");
   };
 
   const statusLine = status.connected
@@ -52,7 +65,8 @@ export default function DiscordWebConnect() {
           <TextInput
             size="sm"
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
+            name="discord-rpc-token"
             spellCheck={false}
             placeholder={
               savedToken
@@ -83,6 +97,11 @@ export default function DiscordWebConnect() {
         <p className="m-0 text-[12.5px] leading-[1.45] text-text-secondary">
           {statusLine}
         </p>
+        {localError && (
+          <p className="m-0 text-[12.5px] leading-[1.45] text-amber-500">
+            {localError}
+          </p>
+        )}
         {status.error && (
           <p className="m-0 text-[12.5px] leading-[1.45] text-red-500">{status.error}</p>
         )}

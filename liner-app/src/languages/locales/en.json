@@ -500,7 +500,10 @@
     "discord_error_title": "Discord sign-in failed",
     "discord_signing_in": "Signing you in with Discord…",
     "discord_hint": "One tap with your Discord account — your website account is created or linked automatically.",
-    "discord_back_to_login": "Back to sign in"
+    "discord_back_to_login": "Back to sign in",
+    "web_signup_title": "You can’t create an account here",
+    "web_signup_body": "The web port doesn’t support sign-ups — create your account on tryliner.fun (or download the desktop Liner app), then come back and sign in.",
+    "web_signup_cta": "Open tryliner.fun"
   },
   "player": {
     "repeat_off": "Repeat: off",
@@ -928,7 +931,8 @@
         "connect": "Connect",
         "disconnect": "Disconnect",
         "connecting": "Connecting…",
-        "connected_as": "Connected as {username}"
+        "connected_as": "Connected as {username}",
+        "email_not_token": "That looks like an email address — a Discord token never contains “@”. Copy the token itself (User Settings → Advanced → Developer Mode, then right-click the app → Copy Token)."
       }
     },
     "audio_data": {
