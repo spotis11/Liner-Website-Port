@@ -22,7 +22,7 @@ changelog=$(node "$ROOT/scripts/last_changelog_json.cjs" | jq -r '
    | join("\n")))[0:1000]')
 
 jq -n \
-  --arg deployment "dep_wojn6ppohuupldt7cmel — ACTIVE · service tryliner-web" \
+  --arg deployment "dep_hf5mtlcmzliyxi36ps55 — ACTIVE · service tryliner-web" \
   --arg detail "" \
   --arg commit_url "$commit_url" \
   --arg commit_hash "$commit_hash" \
@@ -54,16 +54,14 @@ jq -n \
       ]
     }]}' > /tmp/verify-embed.json
 
-echo "payload built: $commit_hash, changelog v2.2.8, 2 button components"
+echo "payload built: $commit_hash, changelog v2.2.9, 2 button components"
 # wait=true → Discord answers with the created message JSON (proves what it
-# accepted); then delete the message so only the original announcement stays.
-resp=$(curl -sS -X POST -H 'content-type: application/json' \
-  --data-binary @/tmp/verify-embed.json "${WEBHOOK_URL}?wait=true")
+# accepted). with_components=true → non-application-owned webhooks only
+# honor the components field when this query param is present. The message
+# STAYS (it is the announcement for dep_hf5mtlcmzliyxi36ps55).
+resp=$(curl -sS -m 30 -X POST -H 'content-type: application/json' \
+  --data-binary @/tmp/verify-embed.json "${WEBHOOK_URL}?wait=true&with_components=true")
 msg_id=$(printf '%s' "$resp" | jq -r '.id // empty')
 echo "discord accepted message id: ${msg_id:-NONE}"
 printf '%s' "$resp" | jq '{id, components: [.components[]? | {type, buttons: [.components[]? | {label, style: .style, url: (.url | sub("https://github.com/spotis11/Liner-Website-Port/commit/[a-f0-9]+"; "…/commit/<hash>") | sub("https://liner-web[^)]*"; "<site>"))}]}], embed_fields: [.embeds[0].fields[]? | .name], changelog_field_len: (.embeds[0].fields | map(select(.name == "Latest changelog")) | .[0].value | length)}'
-if [ -n "$msg_id" ]; then
-  code=$(curl -sS -o /dev/null -w "%{http_code}" -X DELETE "${WEBHOOK_URL}/messages/${msg_id}")
-  echo "verification message deleted: HTTP $code"
-fi
 rm -f /tmp/verify-embed.json
