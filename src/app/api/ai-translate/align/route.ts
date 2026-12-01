@@ -10,7 +10,7 @@
 
 import { NextRequest } from "next/server";
 import { maintenanceGate } from "@/lib/maintenance";
-import { getZai } from "@/lib/zaiClient";
+import { getZai, getZaiConfigOrigin } from "@/lib/zaiClient";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -221,9 +221,18 @@ export async function POST(request: NextRequest) {
 
   // Nothing came back at all: say so, so the client retries on a later visit
   // instead of keeping the character-share fallback for this song for good.
+  // The cause names the layer that failed (sdk-config-missing = the SDK found
+  // no credentials anywhere; model-transport = the gateway was unreachable or
+  // every chunk failed) — no secrets, just enough to diagnose from outside.
   if (!results.some((result) => result.landed)) {
     return Response.json(
-      { error: "Word alignment unavailable" },
+      {
+        error: "Word alignment unavailable",
+        cause:
+          getZaiConfigOrigin() === "none"
+            ? "sdk-config-missing"
+            : "model-transport",
+      },
       { status: 502, headers: { "cache-control": "no-store" } },
     );
   }
