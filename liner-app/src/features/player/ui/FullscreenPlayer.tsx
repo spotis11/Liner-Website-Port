@@ -189,7 +189,7 @@ export function FullscreenPlayer({
 
       <FullscreenFrameGlass />
 
-      <div className="absolute inset-1.5 z-10 flex">
+      <div className="absolute inset-1.5 z-10 flex [container-type:inline-size]">
         {/* left: player UI — vertical while the lyrics pane is on, horizontal
             once the pill is toggled off or the track has no lyrics; glides from
             half-width to the full row as the pane collapses */}
@@ -218,8 +218,14 @@ export function FullscreenPlayer({
           className="h-full min-h-0 flex flex-col relative overflow-hidden"
         >
           <div
-            className="flex-1 min-h-0 relative w-full h-full pl-2 pr-6"
+            className="absolute top-0 bottom-0 right-0 flex-col pl-2 pr-6"
             style={{
+              // the lyrics column keeps its settled width (half the player
+              // row) while the pane slides open/closed — the canvas only
+              // re-lays-out on a real size change, so a width that animates
+              // every frame re-layouts the whole song on each frame and the
+              // lyrics show up late. The pane clips it instead.
+              width: "50cqw",
               // the canvas stays mounted across toggles — unmounting it made
               // every off→on toggle rebuild the renderer, re-layout and wait
               // for the first paint before the lyrics showed up
