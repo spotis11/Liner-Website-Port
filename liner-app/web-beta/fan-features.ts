@@ -143,23 +143,12 @@ select.lf-input:focus,input.lf-input:focus{border-color:rgba(190,255,170,.5)}
 .lf-btn.ghost{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16);color:#e8e8ea;font-weight:600}
 .lf-status{font-size:11.5px;color:#8a8a92}
 .lf-status.ok{color:#8fe36b}.lf-status.err{color:#ff8080}
-/* lyric themes overlay */
-.lf-overlay{position:fixed;inset:0;z-index:2147482900;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden;padding:0 6vw;text-align:center;background:radial-gradient(120% 90% at 50% 10%, rgba(0,0,0,.14), rgba(0,0,0,.5))}
-.lf-lyrics{max-height:72vh;overflow:hidden;position:relative;width:100%}
-.lf-line{transition:opacity .28s,filter .28s,transform .28s;color:#fff;cursor:pointer;padding:.18em 0}
-.lf-theme-card{cursor:pointer;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 12px;text-align:left;background:rgba(255,255,255,.03)}
-.lf-theme-card:hover{border-color:rgba(190,255,170,.5)}
-.lf-theme-card.on{border-color:#8fe36b;background:rgba(143,227,107,.08)}
-.lf-theme-name{font-size:12.5px;font-weight:700;color:#fff}
-.lf-theme-cat{font-size:10px;color:#8a8a92;letter-spacing:.06em;text-transform:uppercase}
-.lf-theme-preview{font-size:15px;color:#fff;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* fullscreen top notch: the Styles chip and the corner AI Translate pill */
+/* fullscreen top notch: the corner AI Translate pill */
 .lf-corner{position:absolute;top:6px;right:6px;z-index:30;pointer-events:none}
 .lf-glass{pointer-events:auto;display:flex;align-items:center;border-radius:11px;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:3px 5px;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 .lf-chip{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,.8);font:500 12px/1 Montserrat,Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,transform .1s}
 .lf-chip:hover{background:rgba(255,255,255,.1);color:#fff}
 .lf-chip:active{transform:scale(.96)}
-@media (max-width:640px){.lf-overlay{padding:0 5vw}}
 `;
 
 // ---------------------------------------------------------------------------
@@ -577,242 +566,6 @@ function openTranslate(): void {
   renderTranslatePanel();
 }
 
-// ---------------------------------------------------------------------------
-// 3) lyric style themes
-// ---------------------------------------------------------------------------
-
-type ThemeDef = {
-  id: string; name: string; category: string;
-  family?: string; weight?: number; italic?: boolean; uppercase?: boolean;
-  letterSpacing?: number;
-  activeColor?: string; activeGradient?: [string, string];
-  glowColor?: string; constantGlowRem?: number;
-  inactiveAlpha?: number; inactiveBlurPx?: number;
-  glitch?: boolean;
-};
-
-const SERIF = "Georgia,'Times New Roman','Noto Serif',ui-serif,serif";
-const MONO = "'Geist Mono',ui-monospace,'SF Mono',monospace";
-
-const THEMES: ThemeDef[] = [
-  { id: "karaoke", name: "Karaoke", category: "Classic" },
-  { id: "spread", name: "Spread", category: "Classic", letterSpacing: 5 },
-  { id: "typewriter", name: "Typewriter", category: "Classic", family: MONO, weight: 700, letterSpacing: 1.5 },
-  { id: "headline", name: "Headline", category: "Poster", uppercase: true, weight: 800, letterSpacing: 2 },
-  { id: "shadow", name: "Shadow", category: "Nero", weight: 700, glowColor: "rgba(0,0,0,.85)", constantGlowRem: 1.1 },
-  { id: "blur-italic", name: "Blur Italic", category: "Nero", family: SERIF, italic: true, weight: 500, inactiveBlurPx: 7, inactiveAlpha: .42, glowColor: "rgba(255,255,255,.45)", constantGlowRem: .5 },
-  { id: "neon", name: "Neon", category: "Neon", activeColor: "#ff5fd2", glowColor: "#ff5fd2", constantGlowRem: .9 },
-  { id: "echo", name: "Echo", category: "Neon", inactiveBlurPx: 4, inactiveAlpha: .2, glowColor: "rgba(255,255,255,.5)", constantGlowRem: .5 },
-  { id: "glitch", name: "Glitch", category: "Neon", glitch: true },
-  { id: "drift", name: "Drift", category: "Kinetic", uppercase: true, weight: 700, letterSpacing: 3, activeColor: "#7ad7ff", glowColor: "#39b7ff", constantGlowRem: .8 },
-  { id: "bolt", name: "Bolt", category: "Kinetic", uppercase: true, weight: 900, activeColor: "#ffd166", glowColor: "#ff4d6d", constantGlowRem: 1 },
-  { id: "candy", name: "Candy", category: "Poster", weight: 700, activeGradient: ["#ff6ec4", "#7873ff"], glowColor: "rgba(120,115,255,.55)", constantGlowRem: .6 },
-  { id: "gold", name: "Gold", category: "Poster", weight: 800, activeGradient: ["#f7d774", "#f39c12"], glowColor: "rgba(243,156,18,.5)", constantGlowRem: .7 },
-  { id: "rose", name: "Rose", category: "Poster", family: SERIF, weight: 700, activeColor: "#ffb3c7", glowColor: "rgba(255,179,199,.45)", constantGlowRem: .6 },
-  { id: "mono-caps", name: "Mono Caps", category: "Classic", family: MONO, uppercase: true, weight: 600, letterSpacing: 2, inactiveAlpha: .35 },
-  { id: "serif-soft", name: "Serif Soft", category: "Classic", family: SERIF, italic: true, weight: 400, inactiveAlpha: .35 },
-  { id: "ghost", name: "Ghost", category: "Nero", weight: 500, inactiveAlpha: .15, inactiveBlurPx: 3, glowColor: "rgba(255,255,255,.35)", constantGlowRem: .4 },
-  { id: "ember", name: "Ember", category: "Neon", weight: 700, activeGradient: ["#ffb347", "#ff3b30"], glowColor: "rgba(255,90,40,.55)", constantGlowRem: .8 },
-  { id: "matrix", name: "Matrix", category: "Neon", family: MONO, uppercase: true, weight: 700, activeColor: "#7CFF6B", glowColor: "#2dff5a", constantGlowRem: 1 },
-  { id: "ice", name: "Ice", category: "Kinetic", weight: 600, letterSpacing: 1, activeGradient: ["#e0f7ff", "#7ad7ff"], glowColor: "rgba(122,215,255,.5)", constantGlowRem: .6 },
-];
-
-const STYLE_KEY = "liner_web_lyric_style";
-let overlay: HTMLElement | null = null;
-let overlayTheme: ThemeDef | null = null;
-let overlayFan: FanLyrics | null = null;
-let overlayActiveIndex = -1;
-
-function themeOf(id: string | null): ThemeDef | null {
-  if (!id) return null;
-  return THEMES.find((t) => t.id === id) ?? null;
-}
-
-function selectedTheme(): ThemeDef | null {
-  return themeOf(lsGet(STYLE_KEY));
-}
-
-/** Large canvases = the beta's fullscreen lyrics stage. Hidden while the fan overlay is up. */
-function betaLyricsCanvases(): HTMLCanvasElement[] {
-  const vw = window.innerWidth, vh = window.innerHeight;
-  return Array.from(doc.querySelectorAll("canvas")).filter((c) => {
-    const r = c.getBoundingClientRect();
-    return r.width > vw * 0.4 && r.height > vh * 0.35;
-  });
-}
-
-function applyThemeCss(line: HTMLElement, theme: ThemeDef, active: boolean): void {
-  const base = line.style;
-  base.cssText = base.cssText.replace(/filter:[^;]+;?/g, "");
-  base.fontFamily = theme.family ?? "Montserrat,Inter,system-ui,sans-serif";
-  base.fontWeight = String(theme.weight ?? 600);
-  base.fontStyle = theme.italic ? "italic" : "normal";
-  base.textTransform = theme.uppercase ? "uppercase" : "none";
-  base.fontSize = `${active ? 30 : 24}px`;
-  if (theme.letterSpacing) base.letterSpacing = `${theme.letterSpacing}px`;
-  const color = active ? (theme.activeColor ?? "#fff") : "#fff";
-  const alpha = active ? 1 : (theme.inactiveAlpha ?? 0.3);
-  const blur = !active && theme.inactiveBlurPx ? `filter:blur(${theme.inactiveBlurPx}px);` : "";
-  const glow = active && theme.constantGlowRem
-    ? `text-shadow:0 0 ${theme.constantGlowRem}rem ${theme.glowColor ?? color},0 0 ${theme.constantGlowRem * 2.4}rem ${theme.glowColor ?? color};`
-    : "";
-  const fringe = active && theme.glitch
-    ? `text-shadow:-2px 0 rgba(255,0,80,.55),2px 0 rgba(0,255,255,.55);`
-    : "";
-  base.opacity = String(alpha);
-  base.cssText += `${blur}${glow}${fringe}color:${color};`;
-  if (active && theme.activeGradient) {
-    base.cssText += `background:linear-gradient(90deg,${theme.activeGradient[0]},${theme.activeGradient[1]});-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;`;
-  }
-}
-
-function renderOverlay(): void {
-  if (!overlay || !overlayTheme) return;
-  const wrap = overlay.querySelector(".lf-lyrics") as HTMLElement;
-  wrap.textContent = "";
-  overlayActiveIndex = -1;
-  const fan = overlayFan;
-  // no lyrics yet for this track: say so, and wait for the lyrics event to fill the overlay
-  if (!fan) {
-    wrap.appendChild(el("div", { class: "lf-status", text: "Waiting for lyrics…" }));
-    return;
-  }
-  const theme = overlayTheme;
-  const now = currentPositionSec();
-  fan.lines.forEach((line, i) => {
-    const node = el("div", { class: "lf-line", text: line.text });
-    const next = fan.lines[i + 1];
-    const active = line.t != null && (line.t as number) <= now + 0.35 &&
-      (!next || next.t == null || (next.t as number) > now + 0.35);
-    applyThemeCss(node, theme, active);
-    if (active) overlayActiveIndex = i;
-    if (line.t != null) {
-      node.addEventListener("click", () => {
-        const media = doc.querySelector("audio,video") as HTMLMediaElement | null;
-        if (media) media.currentTime = line.t as number;
-      });
-    }
-    wrap.appendChild(node);
-  });
-  scrollOverlayToActive(true);
-}
-
-function scrollOverlayToActive(force: boolean): void {
-  if (!overlay || !overlayFan || overlayActiveIndex < 0) return;
-  if (!force && !pos.playing) return;
-  const wrap = overlay.querySelector(".lf-lyrics") as HTMLElement;
-  const target = wrap.children[overlayActiveIndex] as HTMLElement | undefined;
-  if (!target) return;
-  const box = wrap.getBoundingClientRect();
-  const rect = target.getBoundingClientRect();
-  const delta = rect.top + rect.height / 2 - (box.top + box.height * 0.42);
-  if (Math.abs(delta) > 12) wrap.scrollTop += delta;
-}
-
-function tickOverlay(): void {
-  if (!overlay || !overlayTheme || !overlayFan) return;
-  const now = currentPositionSec();
-  const lines = overlayFan.lines;
-  let active = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].t != null && (lines[i].t as number) <= now + 0.35) active = i;
-  }
-  if (active !== overlayActiveIndex && active >= 0) {
-    const previous = overlayActiveIndex;
-    overlayActiveIndex = active;
-    if (previous >= 0) applyThemeCss(wrapChild(previous), overlayTheme, false);
-    applyThemeCss(wrapChild(active), overlayTheme, true);
-    scrollOverlayToActive(false);
-  }
-}
-function wrapChild(i: number): HTMLElement {
-  return (overlay!.querySelector(".lf-lyrics") as HTMLElement).children[i] as HTMLElement;
-}
-
-function activateOverlay(theme: ThemeDef | null): void {
-  deactivateOverlay();
-  if (!theme) return;
-  const fan = currentLyrics();
-  overlayTheme = theme;
-  overlayFan = fan;
-  overlay = el("div", { class: "lf-overlay" },
-    el("div", { class: "lf-lyrics" },
-      fan ? undefined : el("div", { class: "lf-status", text: "Waiting for lyrics…" })));
-  doc.body.appendChild(overlay);
-  for (const c of betaLyricsCanvases()) {
-    c.dataset.lfHidden = c.style.visibility || "";
-    c.style.visibility = "hidden";
-  }
-  renderOverlay();
-}
-
-function deactivateOverlay(): void {
-  overlay?.remove();
-  overlay = null;
-  overlayTheme = null;
-  overlayFan = null;
-  overlayActiveIndex = -1;
-  for (const c of betaLyricsCanvases()) {
-    if ("lfHidden" in c.dataset) {
-      c.style.visibility = c.dataset.lfHidden || "";
-      delete c.dataset.lfHidden;
-    }
-  }
-}
-
-/** Keeps the overlay in step with the saved theme and the player: on while the fullscreen lyrics are up. */
-function syncOverlay(): void {
-  const theme = isPlayerVisible() ? selectedTheme() : null;
-  if (!theme) {
-    if (overlay) deactivateOverlay();
-    return;
-  }
-  if (!overlay || overlayTheme?.id !== theme.id) activateOverlay(theme);
-}
-
-function openStyles(): void {
-  const preview = (t: ThemeDef) => {
-    const node = el("div", { class: "lf-theme-preview", text: "Midnight shine" });
-    applyThemeCss(node, { ...t, activeGradient: undefined }, true);
-    node.style.fontSize = "15px";
-    node.style.opacity = "1";
-    return node;
-  };
-  const grid = el("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px" });
-  const current = lsGet(STYLE_KEY);
-  const original = el("div", { class: `lf-theme-card${current ? "" : " on"}` },
-    el("div", { class: "lf-theme-name", text: "Original (beta)" }),
-    el("div", { class: "lf-theme-cat", text: "The app's own canvas" }));
-  original.addEventListener("click", () => {
-    lsSet(STYLE_KEY, "");
-    syncOverlay();
-    openStyles();
-  });
-  grid.appendChild(original);
-  for (const t of THEMES) {
-    const card = el("div", { class: `lf-theme-card${current === t.id ? " on" : ""}` },
-      el("div", { class: "lf-theme-name", text: t.name }),
-      el("div", { class: "lf-theme-cat", text: t.category }),
-      preview(t));
-    card.addEventListener("click", () => {
-      lsSet(STYLE_KEY, t.id);
-      syncOverlay();
-      openStyles();
-    });
-    grid.appendChild(card);
-  }
-  const panel = el("div", {
-    class: "lf-panel",
-    style: "width:min(560px,94vw);max-height:min(76vh,640px);left:50%;top:50%;transform:translate(-50%,-50%)",
-  },
-    el("div", { class: "lf-head" },
-      el("div", {},
-        el("h2", { text: "Lyric styles" }),
-        el("div", { class: "lf-status", text: "Fan themes for the fullscreen lyrics — click a line to seek" })),
-      el("button", { class: "lf-close", text: "✕" })),
-    el("div", { class: "lf-body" }, grid));
-  openLayer(panel);
-}
 
 // ---------------------------------------------------------------------------
 // native injections — the beta's own surfaces, beta's own styling
@@ -873,12 +626,9 @@ function injectNotchTools(): void {
 }
 
 // ---------------------------------------------------------------------------
-// fullscreen-player visibility loop (drives the themes overlay)
+// lyrics + translate panel tick (consume shim-sniffed lyrics, keep the
+// translate panel in step with the song)
 // ---------------------------------------------------------------------------
-
-function isPlayerVisible(): boolean {
-  return betaLyricsCanvases().length > 0;
-}
 
 setInterval(() => {
   // consume shim-sniffed lyrics (raw SSE bodies) into the parsed registry
@@ -888,27 +638,12 @@ setInterval(() => {
       if (!w.__linerFanLyrics?.has(id)) ingestLyricsSse(entry.trackId, entry.body);
     }
   }
-  syncOverlay();
-  if (overlay) tickOverlay();
   if (translatePanel && activePanel === translatePanel) syncTranslateScroll(false);
 }, 500);
 
-// track changed → refresh overlay + warm the lyrics registry
-doc.addEventListener("liner-web-state", () => {
-  if (!overlay || !overlayTheme) return;
-  // a new track drops the previous track's lines, even when the new one has none yet
-  const fan = currentLyrics();
-  if ((fan?.trackId ?? null) !== (overlayFan?.trackId ?? null)) {
-    overlayFan = fan;
-    renderOverlay();
-  }
-});
+// new lyrics for the current track → refresh the translate panel
 doc.addEventListener("liner-web-lyrics", (e) => {
   const id = (e as CustomEvent<string>).detail;
-  if (overlay && overlayTheme && currentTrackId() === id) {
-    overlayFan = w.__linerFanLyrics?.get(id) ?? null;
-    renderOverlay();
-  }
   if (translatePanel && activePanel === translatePanel && currentTrackId() === id) renderTranslatePanel();
 });
 
@@ -942,6 +677,9 @@ function boot(): void {
   setTimeout(() => {
     doc.dispatchEvent(new CustomEvent("liner-web-state"));
   }, 3000);
+  // a theme picked in an older build dies here — the app's original canvas
+  // is the only fullscreen lyrics from now on
+  try { localStorage.removeItem("liner_web_lyric_style"); } catch { /* private mode */ }
 }
 
 if (doc.readyState === "loading") {

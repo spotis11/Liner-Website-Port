@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.3",
+    date: "2026-12-02",
+    title: "The original lyrics are back",
+    entries: [
+      {
+        type: "changed",
+        text: "The fan lyric themes are gone completely — the fullscreen lyrics are the app's original canvas again, on every device. A theme picked in an older build is erased on update.",
+      },
+    ],
+  },
+  {
     version: "2.3.2",
     date: "2026-12-02",
     title: "AI Translate back in the corner, Styles chip gone",

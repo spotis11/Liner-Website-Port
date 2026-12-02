@@ -2,10 +2,12 @@
 // real compiled class strings (FullscreenPlayer + Notch incl. the two
 // invisible aria-hidden glass layers).
 //
-// v2.3.2 contract: NO Styles chip anywhere; the AI Translate corner chip
-// injects ALWAYS (the app-side notch is gone, no veto) and anchors to the
-// fullscreen root. Variant A additionally proves a leftover app-style
-// top-right button can no longer veto the corner chip.
+// v2.3.3 contract: the theme/overlay system is GONE — no lf-overlay/lf-theme/
+// applyThemeCss code in the bundle, and boot erases a saved theme choice
+// (liner_web_lyric_style) so the app's original canvas is the only lyrics.
+// The AI Translate corner chip still injects ALWAYS (no veto) into the
+// fullscreen root; variant A proves a leftover app-style top-right button
+// cannot veto it.
 import { chromium } from "playwright";
 import http from "http";
 import { readFileSync } from "fs";
@@ -14,6 +16,13 @@ const INDEX = readFileSync("/home/z/my-project/public/liner/index.html", "utf8")
 const FAN = "/home/z/my-project/public/liner/" + (INDEX.match(/fan-features-[a-z0-9]+\.js/)?.[0] ?? "");
 if (!FAN.includes("fan-features")) throw new Error("fan bundle not found in index.html");
 console.log("testing fan bundle:", FAN.split("/").pop());
+
+const FAN_SRC = readFileSync(FAN, "utf8");
+for (const banned of ["lf-overlay", "lf-theme", "applyThemeCss", "lf-lyrics", "betaLyricsCanvases"]) {
+  if (FAN_SRC.includes(banned)) { console.log(`FAIL  theme code still in fan bundle: ${banned}`); process.exit(1); }
+}
+if (!FAN_SRC.includes('removeItem("liner_web_lyric_style")')) { console.log("FAIL  saved-theme cleanup missing"); process.exit(1); }
+console.log("PASS  fan bundle carries no theme system and erases a saved theme on boot");
 
 const CSS = `
 body{margin:0;background:#111;color:#fff;font-family:system-ui}
