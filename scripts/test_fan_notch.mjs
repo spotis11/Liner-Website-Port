@@ -1,12 +1,11 @@
 // Fan-layer injection test against the REAL fullscreen notch markup —
 // real compiled class strings (FullscreenPlayer + Notch incl. the two
-// invisible aria-hidden glass layers that broke the previous detector).
+// invisible aria-hidden glass layers).
 //
-// Page A: notch with provider/genius/offset/report groups + the app's OWN
-//         AI button in the top-right corner notch → fan AI corner must stay
-//         out (the app button wins), Styles chip must land beside Genius.
-// Page B: same notch, NO app AI button → the fan AI corner pill must inject
-//         into the fullscreen root.
+// v2.3.2 contract: NO Styles chip anywhere; the AI Translate corner chip
+// injects ALWAYS (the app-side notch is gone, no veto) and anchors to the
+// fullscreen root. Variant A additionally proves a leftover app-style
+// top-right button can no longer veto the corner chip.
 import { chromium } from "playwright";
 import http from "http";
 import { readFileSync } from "fs";
@@ -16,13 +15,12 @@ const FAN = "/home/z/my-project/public/liner/" + (INDEX.match(/fan-features-[a-z
 if (!FAN.includes("fan-features")) throw new Error("fan bundle not found in index.html");
 console.log("testing fan bundle:", FAN.split("/").pop());
 
-// minimal utilities so the REAL class strings also lay out correctly here
 const CSS = `
 body{margin:0;background:#111;color:#fff;font-family:system-ui}
 #root{position:relative;width:900px;height:600px;background:#2a1a12}
 .absolute{position:absolute}.relative{position:relative}.flex{display:flex}
 .inline-flex{display:inline-flex}.items-center{align-items:center}
-.top-1\\.5{top:6px}.top-0{top:0}.left-0{left:0}.left-1\\.5{left:6px}
+.top-1\\.5{top:6px}.top-0{top:0}.left-0{left:0}
 .left-1\\/2{left:50%}.-translate-x-1\\/2{transform:translateX(-50%)}
 .justify-center{justify-content:center}.pointer-events-none{pointer-events:none}
 .pointer-events-auto{pointer-events:auto}.z-30{z-index:30}.select-none{user-select:none}
@@ -63,7 +61,7 @@ const notch = (withAppAi) => `
       ${BG}
       <div class="absolute top-0 flex items-center gap-[2px]" style="height:26px;right:2px">
         <div class="relative inline-flex pointer-events-auto select-none">
-          <button type="button" aria-pressed="false" aria-label="AI Translate: Liner → EN">AI</button>
+          <button type="button" aria-pressed="false" aria-label="AI Translate legacy">AI</button>
         </div>
       </div>
     </div>
@@ -99,29 +97,24 @@ for (const variant of ["a", "b"]) {
   await p.waitForTimeout(1200);
   const r = await p.evaluate(() => {
     const content = document.querySelector("[data-real-content]");
-    const chip = document.querySelector('[data-liner-fan="styles"]');
     const corner = document.querySelector('[data-liner-fan="ai-corner"]');
-    const kids = content ? [...content.children] : [];
-    const geniusIdx = kids.findIndex((k) => k.querySelector?.('button[aria-label="Search on Genius"]'));
-    const chipIdx = kids.findIndex((k) => k.getAttribute?.("data-liner-fan") === "styles");
-    const dividerBetween = kids[geniusIdx + 1]?.classList?.contains("lf-notch-div") ?? false;
-    const cornerInRoot = corner ? corner.parentElement?.id === "root" : false;
+    const rrect = document.getElementById("root").getBoundingClientRect();
+    const crect = corner ? corner.getBoundingClientRect() : null;
+    const chip = corner ? corner.querySelector(".lf-chip") : null;
     return {
-      chipInContent: !!chip && chip.parentElement === content,
-      chipRightAfterGenius: geniusIdx >= 0 && chipIdx === geniusIdx + 2 && dividerBetween,
-      chipLabel: chip?.textContent ?? "",
+      stylesAnywhere: !!document.querySelector('[data-liner-fan="styles"]'),
+      notchButtons: content ? [...content.querySelectorAll("button")].map((b) => b.textContent.trim()) : [],
       cornerPresent: !!corner,
-      cornerInRoot,
+      cornerInRoot: corner ? corner.parentElement?.id === "root" : false,
+      cornerTopRight: crect ? Math.round(rrect.right - crect.right) < 20 && Math.round(crect.top - rrect.top) < 20 : false,
+      chipLabel: chip?.textContent ?? "",
     };
   });
-  console.log(`--- variant ${variant === "a" ? "A (app AI button present)" : "B (no app AI button)"} ---`);
-  check("styles chip inside the real content row", r.chipInContent);
-  check("styles chip directly after the Genius group (divider between)", r.chipRightAfterGenius, `label="${r.chipLabel}"`);
-  if (variant === "a") check("fan AI corner vetoed — app button wins", !r.cornerPresent);
-  if (variant === "b") {
-    check("fan AI corner injected when the app button is missing", r.cornerPresent);
-    check("fan AI corner anchored to the fullscreen root", r.cornerInRoot);
-  }
+  console.log(`--- variant ${variant === "a" ? "A (leftover app-style top-right button)" : "B (clean fullscreen)"} ---`);
+  check("no Styles chip anywhere in the notch", !r.stylesAnywhere && !r.notchButtons.includes("Styles"), `buttons: ${r.notchButtons.join(", ")}`);
+  check("AI Translate corner chip injected", r.cornerPresent && r.chipLabel === "AI Translate");
+  check("corner anchored to the fullscreen root", r.cornerInRoot);
+  check("corner sits at the top-right of the player", r.cornerTopRight);
   await p.close();
 }
 await browser.close();

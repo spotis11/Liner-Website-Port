@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.2",
+    date: "2026-12-02",
+    title: "AI Translate back in the corner, Styles chip gone",
+    entries: [
+      {
+        type: "changed",
+        text: "The Styles button (lyric themes) is gone from the fullscreen top notch — the notch is back to the app's own controls.",
+      },
+      {
+        type: "fixed",
+        text: "AI Translate is back in the top-right corner of the fullscreen player, mirrored against the close notch. The invisible app-side notch that never showed is removed; the corner button is now provided directly and always appears with the notch.",
+      },
+    ],
+  },
+  {
     version: "2.3.1",
     date: "2026-12-02",
     title: "Styles lands beside Genius for real",

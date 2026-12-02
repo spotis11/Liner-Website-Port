@@ -159,8 +159,6 @@ select.lf-input:focus,input.lf-input:focus{border-color:rgba(190,255,170,.5)}
 .lf-chip{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,.8);font:500 12px/1 Montserrat,Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,transform .1s}
 .lf-chip:hover{background:rgba(255,255,255,.1);color:#fff}
 .lf-chip:active{transform:scale(.96)}
-.lf-notch-div{width:1px;height:14px;background:rgba(255,255,255,.15);margin:0 1px}
-.lf-notch-group{display:flex}
 @media (max-width:640px){.lf-overlay{padding:0 5vw}}
 `;
 
@@ -857,52 +855,11 @@ function notchChip(label: string, icon: string, onClick: () => void): HTMLButton
   return chip;
 }
 
-/** The top notch's group row: the element whose children are the groups, split
- * by dividers. The shared Notch wrapper ALSO holds two empty aria-hidden
- * glass layers (backdrop + background), so a bare "has an empty aria-hidden
- * child" test returns the WRAPPER and the chip lands outside the row. A real
- * group row has its divider sitting between groups that carry buttons. */
-function notchContent(top: HTMLElement): HTMLElement | null {
-  for (const d of Array.from(top.querySelectorAll("div"))) {
-    const kids = Array.from(d.children);
-    const hasDivider = kids.some(
-      (k) => k.tagName === "DIV" && k.getAttribute("aria-hidden") === "true" && k.childElementCount === 0,
-    );
-    const hasGroup = kids.some(
-      (k) => k.tagName === "BUTTON" || k.querySelector(":scope > button") !== null,
-    );
-    if (hasDivider && hasGroup) return d;
-  }
-  return null;
-}
-
-/** Styles goes in the top notch right after the Genius button; with no Genius button, at the end of the notch. */
-function injectStylesChip(top: HTMLElement): void {
-  if (doc.querySelector('[data-liner-fan="styles"]')) return;
-  const content = notchContent(top);
-  if (!content) return;
-  const genius = content.querySelector('button[aria-label*="Genius"]');
-  const geniusGroup = genius?.parentElement?.parentElement === content
-    ? (genius!.parentElement as HTMLElement)
-    : null;
-  const before = geniusGroup ? geniusGroup.nextSibling : null;
-  content.insertBefore(el("div", { "aria-hidden": "true", class: "lf-notch-div" }), before);
-  content.insertBefore(
-    el("div", { class: "lf-notch-group", "data-liner-fan": "styles" },
-      notchChip("Styles", ICON_STYLES, openStyles)),
-    before,
-  );
-}
-
-/** AI Translate sits in the top-right corner notch, the mirror of the close button. The app's own button wins when it is there. */
+/** AI Translate sits in the top-right corner of the fullscreen player, the
+ * mirror of the close notch. The fork's own app-side notch never showed on
+ * the real page, so this chip is THE button — no veto, no fallback logic. */
 function injectAiCorner(host: HTMLElement): void {
   if (doc.querySelector('[data-liner-fan="ai-corner"]')) return;
-  const appButton = Array.from(doc.querySelectorAll("div")).some((d) => {
-    const cls = typeof d.className === "string" ? d.className : "";
-    return cls.includes("top-1.5") && cls.includes("right-1.5") &&
-      d.querySelector("button[aria-pressed]") !== null;
-  });
-  if (appButton) return;
   host.appendChild(
     el("div", { "data-liner-fan": "ai-corner", class: "lf-corner" },
       el("div", { class: "lf-glass" }, notchChip("AI Translate", ICON_TRANSLATE, openTranslate))),
@@ -912,7 +869,6 @@ function injectAiCorner(host: HTMLElement): void {
 function injectNotchTools(): void {
   const top = offsetPillContainer();
   if (!top?.parentElement) return;
-  injectStylesChip(top);
   injectAiCorner(top.parentElement);
 }
 

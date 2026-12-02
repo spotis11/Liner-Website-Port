@@ -8,7 +8,6 @@ import { FullscreenFrameGlass } from "./FullscreenFrameGlass";
 import {
   useLyricsStore,
   LyricsNotchControls,
-  AiTranslateButton,
   useCanvasTranslatedLyrics,
 } from "@/features/lyrics";
 import { AnimatePresence, motion } from "framer-motion";
@@ -343,14 +342,6 @@ export function FullscreenPlayer({
               </motion.span>
             </button>
           )}
-        </Notch>
-      </div>
-
-      {/* AI translate toggle (website-port fork feature) — top-right glass notch,
-          the mirror of the close notch */}
-      <div className="absolute top-1.5 right-1.5 z-30">
-        <Notch align="end" tone="glass" blur>
-          <AiTranslateButton />
         </Notch>
       </div>
     </div>
