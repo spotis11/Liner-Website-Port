@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.0",
+    date: "2026-12-02",
+    title: "Updates install inside the app",
+    entries: [
+      {
+        type: "added",
+        text: "The app now delivers its own updates: when a new build lands on the server, a screen offers it with the version number — one click downloads it with a real progress bar and per-file logs, a short \u201cGetting ready\u201d step verifies the download, and the new version takes over on its own.",
+      },
+      {
+        type: "changed",
+        text: "The optional boot splash setting is gone. The splash now exists only to deliver an update — with no update pending the app starts instantly, exactly like before.",
+      },
+    ],
+  },
+  {
     version: "2.2.9",
     date: "2026-12-02",
     title: "Deploy embed buttons actually render now",

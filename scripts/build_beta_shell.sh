@@ -35,13 +35,24 @@ if ! npx --yes esbuild web-beta/fan-features.ts --bundle --format=iife --target=
   echo "FATAL: fan-features bundle failed and there is no fallback" >&2
   exit 1
 fi
+# the updater is the shell's first script: it needs THIS build's version baked
+# in via esbuild define, read from the same changelog source the deploy
+# script's version.json and Discord announce use — one source of truth.
+UPDATER_VER=$(node "$ROOT/scripts/last_changelog_json.cjs" 2>/dev/null | jq -r '.version' 2>/dev/null || true)
+[ -n "$UPDATER_VER" ] || { echo "FATAL: cannot bake the client version for the updater (last_changelog_json.cjs failed)" >&2; exit 1; }
+if ! npx --yes esbuild web-beta/updater.ts --bundle --format=iife --target=es2022 --minify "--define:__LINER_CLIENT_VERSION__=\"$UPDATER_VER\"" --outfile="$OUT/updater.js" 2>>/tmp/esbuild-fallback.log; then
+  echo "FATAL: updater bundle failed" >&2
+  exit 1
+fi
 hash_name() { # file prefix -> "<prefix>-<sha1[:10]>.js"
   python3 -c "import hashlib,sys;print(sys.argv[1]+'-'+hashlib.sha1(open(sys.argv[2],'rb').read()).hexdigest()[:10]+'.js')" "$1" "$2"
 }
 SHIM_NAME=$(hash_name shim "$OUT/shim.js")
 FAN_NAME=$(hash_name fan-features "$OUT/fan-features.js")
+UPD_NAME=$(hash_name updater "$OUT/updater.js")
 echo "shim: $(wc -c < "$OUT/shim.js") bytes -> $SHIM_NAME"
 echo "fan-features: $(wc -c < "$OUT/fan-features.js") bytes -> $FAN_NAME"
+echo "updater: $(wc -c < "$OUT/updater.js") bytes -> $UPD_NAME (client version $UPDATER_VER)"
 
 # 2) stage the renderer
 rm -rf "$DIST"
@@ -49,6 +60,7 @@ mkdir -p "$DIST/fan"
 cp -r "$BETA/dist/assets" "$DIST/assets"
 cp "$OUT/shim.js" "$DIST/$SHIM_NAME"
 cp "$OUT/fan-features.js" "$DIST/$FAN_NAME"
+cp "$OUT/updater.js" "$DIST/$UPD_NAME"
 cp "$OUT/changelog.json" "$DIST/fan/changelog.json"
 
 # 3) index.html: shim first (classic script), the app module, then the fan
@@ -57,9 +69,9 @@ cp "$OUT/changelog.json" "$DIST/fan/changelog.json"
 #    the window-controls style hides the desktop titlebar capsule (web has
 #    no window — the owner explicitly asked the ✕ gone from the fullscreen
 #    player).
-python3 - "$SHIM_NAME" "$FAN_NAME" "$BETA_BASE" <<'PYEOF'
+python3 - "$SHIM_NAME" "$FAN_NAME" "$BETA_BASE" "$UPD_NAME" <<'PYEOF'
 import re, sys
-shim_name, fan_name, base = sys.argv[1], sys.argv[2], sys.argv[3]
+shim_name, fan_name, base, upd_name = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 src = open("/home/z/my-project/liner-app/beta-renderer/dist/index.html").read()
 # the committed 0.2.20 index.html uses ./ refs, but a fresh `vite build`
 # (base=/liner/) already emits /liner/ refs — the negative lookahead keeps
@@ -72,16 +84,19 @@ out = src.replace(
     '    <style>[data-window-controls],.window-controls-pill{display:none!important}</style>',
     1,
 )
+# the updater runs FIRST so it can check /liner/version.json while everything
+# else loads, and show the update splash before the old app paints
+upd = f'    <script src="{base}/{upd_name}"></script>\n'
 shim = f'    <script src="{base}/{shim_name}"></script>\n'
 fan = f'    <script defer src="{base}/{fan_name}"></script>\n'
 assert "<script" in out
-out = out.replace("    <script", shim + "    <script", 1)
+out = out.replace("    <script", upd + shim + "    <script", 1)
 # append the fan layer after the app module script tag
 parts = out.rsplit("</script>", 1)
 assert len(parts) == 2, "unexpected index.html shape"
 out = parts[0] + "</script>\n" + fan + "</script>" + parts[1]
 open("/home/z/my-project/liner-app/dist/index.html", "w").write(out)
-print(f"index.html: absolute {base}/ refs + base + controls CSS, shim -> {shim_name}, fan -> {fan_name}")
+print(f"index.html: absolute {base}/ refs + base + controls CSS, updater -> {upd_name}, shim -> {shim_name}, fan -> {fan_name}")
 for m in re.findall(r'(?:src|href)="[^"]+"', out)[:8]:
     print("  ", m)
 PYEOF
@@ -119,10 +134,10 @@ cp -r "$DIST/assets" "$ROOT/public/liner/assets"
 cp "$DIST/index.html" "$DIST/potworker.html" "$ROOT/public/liner/"
 # the beta registers cover-sw.js at scope "/" — ship it (headers() allows it)
 cp "$BETA/dist/cover-sw.js" "$ROOT/public/liner/cover-sw.js"
-cp "$DIST/$SHIM_NAME" "$DIST/$FAN_NAME" "$ROOT/public/liner/"
+cp "$DIST/$SHIM_NAME" "$DIST/$FAN_NAME" "$DIST/$UPD_NAME" "$ROOT/public/liner/"
 cp -r "$DIST/fan" "$ROOT/public/liner/fan"
 for icon in icon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png; do
   if [ -f "/tmp/liner-icon-$icon" ]; then cp "/tmp/liner-icon-$icon" "$ROOT/public/liner/$icon"; fi
 done
 
-echo "public/liner now ships the 0.2.20 beta shell (shim $SHIM_NAME, fan $FAN_NAME)"
+echo "public/liner now ships the 0.2.20 beta shell (updater $UPD_NAME, shim $SHIM_NAME, fan $FAN_NAME)"

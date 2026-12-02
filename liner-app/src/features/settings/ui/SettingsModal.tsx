@@ -80,11 +80,6 @@ const SETTING_ITEMS: { tabId: TabId; titleKey: string; descKey?: string }[] = [
   { tabId: "Account", titleKey: "settings.account.email.title" },
   { tabId: "Account", titleKey: "settings.account.password.title" },
   { tabId: "Account", titleKey: "settings.account.devices.title" },
-  {
-    tabId: "Appearance",
-    titleKey: "settings.boot_splash.title",
-    descKey: "settings.boot_splash.description",
-  },
   { tabId: "Appearance", titleKey: "settings.sidebar.title" },
   {
     tabId: "Appearance",

@@ -23,7 +23,6 @@ import {
   useLastfmSync,
 } from "@/features/lastfm";
 import { useAiTranslatePrefetch } from "@/features/lyrics";
-import { BootSplash } from "@/features/boot-splash";
 import { AppRoutes } from "./routes";
 import DeeplinkHandler from "./DeeplinkHandler";
 import EnvironmentWarning from "./EnvironmentWarning";
@@ -118,7 +117,6 @@ export default function App() {
         <AppleEmojiProvider>
           <I18nProvider>
             <ToastProvider>
-              <BootSplash />
               <RealtimeSync />
               <NotificationToastBridge />
               <RootErrorBoundary>

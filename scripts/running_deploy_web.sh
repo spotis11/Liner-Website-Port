@@ -178,6 +178,33 @@ rm -f "$STG/standalone/public/liner/liner-announcement.js"
 sed -i '/INJECT:liner-closed-notice-v/d; /liner-closed\.js/d' \
   "$STG/standalone/public/liner/index.html" 2>/dev/null || true
 rm -f "$STG/standalone/public/liner/liner-closed.js"
+
+# version.json — the manifest the shell's updater polls. Written into the
+# staged bundle at deploy time so it always describes EXACTLY this
+# deployment: the changelog version (same extractor as the Discord announce
+# and the shell's baked client version), the git build and the asset list
+# the client pre-downloads with a progress bar before the update applies.
+# No version.json → clients never see an update splash.
+DEPLOY_VER=$(node "$ROOT/scripts/last_changelog_json.cjs" 2>/dev/null | jq -r '.version' 2>/dev/null || true)
+[ -n "$DEPLOY_VER" ] || { echo "FATAL: no changelog version — the updater needs version.json (is liner-app/node_modules/typescript present?)" >&2; exit 1; }
+PUBLINER="$STG/standalone/public/liner"
+python3 - "$PUBLINER" "$DEPLOY_VER" "$(git -C "$ROOT" rev-parse --short HEAD)" <<'PYEOF'
+import datetime, json, os, sys
+pub, version, build = sys.argv[1], sys.argv[2], sys.argv[3]
+assets = []
+for dirpath, _, filenames in os.walk(pub):
+    for fn in sorted(filenames):
+        full = os.path.join(dirpath, fn)
+        rel = os.path.relpath(full, pub).replace(os.sep, "/")
+        assets.append({"path": "/liner/" + rel, "bytes": os.path.getsize(full)})
+assets.sort(key=lambda a: -a["bytes"])
+now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+manifest = {"version": version, "build": build, "generatedAt": now, "assets": assets}
+with open(os.path.join(pub, "version.json"), "w") as fh:
+    json.dump(manifest, fh, indent=1)
+print(f"version.json: v{version} build {build} — {len(assets)} assets, {sum(a['bytes'] for a in assets)/1e6:.1f} MB")
+PYEOF
+
 cp "$ROOT/db/custom.db" "$STG/db/custom.db"
 cp "$ROOT/deploy/web/Dockerfile" "$STG/Dockerfile"
 tar -czf /tmp/liner-web.tgz -C "$STG" Dockerfile standalone db

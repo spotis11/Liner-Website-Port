@@ -7,7 +7,6 @@ import { SegmentedControl, SettingRow, SettingSection } from "../controls";
 import { AccentPicker } from "./AccentPicker";
 import { useAccentStore } from "../../store/accentStore";
 import { useSidebarPrefsStore } from "@/features/library";
-import { useBootSplashStore } from "@/features/boot-splash";
 
 function SidebarSection({ searchQuery }: { searchQuery?: string }) {
   const { t } = useTranslation();
@@ -57,8 +56,6 @@ export function AppearanceTab({ searchQuery }: { searchQuery?: string }) {
   const [rememberWindowBounds, setRememberWindowBounds] = useState(false);
   const accent = useAccentStore((state) => state.accent);
   const setAccent = useAccentStore((state) => state.setAccent);
-  const bootSplash = useBootSplashStore((state) => state.enabled);
-  const setBootSplash = useBootSplashStore((state) => state.setEnabled);
 
   const themeOptions = [
     { value: "system", label: t("settings.theme.system") },
@@ -151,17 +148,6 @@ export function AppearanceTab({ searchQuery }: { searchQuery?: string }) {
               onChange={setAccent}
               label={t("settings.accent.title")}
             />
-          }
-        />
-
-        <SettingRow
-          title={t("settings.boot_splash.title")}
-          description={t("settings.boot_splash.description")}
-          titleKey="settings.boot_splash.title"
-          descKey="settings.boot_splash.description"
-          searchQuery={searchQuery}
-          control={
-            <ToggleSwitch checked={bootSplash} onChange={setBootSplash} />
           }
         />
 

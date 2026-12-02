@@ -691,13 +691,6 @@
     "no_results": "No results found",
     "type_to_search": "Type to search"
   },
-  "boot_splash": {
-    "label": "Starting Liner",
-    "getting_ready": "Getting ready…",
-    "preloading": "Pre-loading…",
-    "loading_ui": "Loading UI…",
-    "powered_by": "Powered by Android"
-  },
   "settings": {
     "title": "Settings",
     "search_placeholder": "Search settings...",
@@ -867,10 +860,6 @@
       "sign_in": "Sign in",
       "signed_out_title": "Not signed in",
       "signed_out_description": "Sign in to keep YouTube playback working"
-    },
-    "boot_splash": {
-      "title": "Boot splash",
-      "description": "Show the Liner logo and a 30-second loading screen when the app starts, then fade into the home or login screen."
     },
     "discord": {
       "description": "Show what you're listening to on Discord with album art, artist badge and progress bar.",
