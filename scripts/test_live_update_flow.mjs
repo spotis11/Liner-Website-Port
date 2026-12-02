@@ -10,6 +10,9 @@ import { readFileSync } from "fs";
 
 const LIVE = "https://liner-web-liner-bot-f3eq.running.sh";
 const OLD_UPDATER = readFileSync("/tmp/old_updater.js");
+// the version baked into the cached (old) updater bundle this test impersonates
+const CLIENT_VERSION = OLD_UPDATER.toString().match(/"(\d+\.\d+\.\d+)"/)?.[1]
+  ?? (() => { throw new Error("baked client version not found in old updater"); })();
 const MIN_HTML = (upd) =>
   `<!doctype html><html><head><title>liner</title></head><body><div id="app"></div><script src="${upd}"></script></body></html>`;
 
@@ -52,12 +55,16 @@ const check = (name, cond, extra = "") => {
   if (!cond) fails.push(name);
 };
 
+const liveManifest = await (await fetch(`${LIVE}/liner/version.json`, { cache: "no-store" })).json();
 await page.goto("http://127.0.0.1:8991/liner/", { waitUntil: "load", timeout: 30000 });
 await page.waitForSelector("#liner-upd", { timeout: 15000 })
-  .then(() => check("update screen auto-triggers for a 2.3.0 client", true))
-  .catch(() => check("update screen auto-triggers for a 2.3.0 client", false));
+  .then(() => check("update screen auto-triggers for an old client", true))
+  .catch(() => check("update screen auto-triggers for an old client", false));
 const card = await page.textContent("#liner-upd").catch(() => "");
-check("shows v2.3.0 → v2.3.1", card.includes("v2.3.0") && card.includes("v2.3.1"));
+check(
+  `shows v${CLIENT_VERSION} → v${liveManifest.version}`,
+  card.includes(`v${CLIENT_VERSION}`) && card.includes(`v${liveManifest.version}`),
+);
 check("offers the Update button", (await page.$("#liner-upd .lu-btn")) !== null);
 
 // arm the navigation wait BEFORE clicking — the reload can beat the click
