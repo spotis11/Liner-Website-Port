@@ -23,6 +23,12 @@ from cryptography.hazmat.primitives.serialization import (
 def load_private(path: str):
     with open(path, "rb") as f:
         data = f.read()
+    if b"PRIVATE KEY" not in data:
+        # git convention: user.signingkey points at the .pub — sign with the
+        # sibling private key (same fallback the Node shim had)
+        priv_path = path[:-4] if path.endswith(".pub") else path
+        with open(priv_path, "rb") as f:
+            data = f.read()
     try:
         return load_ssh_private_key(data, password=None)
     except ValueError:
