@@ -857,13 +857,21 @@ function notchChip(label: string, icon: string, onClick: () => void): HTMLButton
   return chip;
 }
 
-/** The top notch's group row: the element whose children are the groups, split by dividers. */
+/** The top notch's group row: the element whose children are the groups, split
+ * by dividers. The shared Notch wrapper ALSO holds two empty aria-hidden
+ * glass layers (backdrop + background), so a bare "has an empty aria-hidden
+ * child" test returns the WRAPPER and the chip lands outside the row. A real
+ * group row has its divider sitting between groups that carry buttons. */
 function notchContent(top: HTMLElement): HTMLElement | null {
   for (const d of Array.from(top.querySelectorAll("div"))) {
-    const hasDivider = Array.from(d.children).some(
+    const kids = Array.from(d.children);
+    const hasDivider = kids.some(
       (k) => k.tagName === "DIV" && k.getAttribute("aria-hidden") === "true" && k.childElementCount === 0,
     );
-    if (hasDivider) return d;
+    const hasGroup = kids.some(
+      (k) => k.tagName === "BUTTON" || k.querySelector(":scope > button") !== null,
+    );
+    if (hasDivider && hasGroup) return d;
   }
   return null;
 }

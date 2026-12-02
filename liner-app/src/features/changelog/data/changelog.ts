@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.1",
+    date: "2026-12-02",
+    title: "Styles lands beside Genius for real",
+    entries: [
+      {
+        type: "fixed",
+        text: "The Styles chip never actually sat beside Genius: the notch's two invisible glass layers fooled the fan layer's detector, so the chip was appended outside the row where it could not be seen. It now goes exactly where it belongs — right after the Genius button, separated by a divider.",
+      },
+      {
+        type: "changed",
+        text: "AI Translate in the fullscreen top-right corner is the app's own button; the fan layer only injects its fallback pill when that button is genuinely missing.",
+      },
+    ],
+  },
+  {
     version: "2.3.0",
     date: "2026-12-02",
     title: "Updates install inside the app",
