@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Liner web shell — in-app updater
+// Liner web shell — in-app updater (ColorOS-style staged update flow)
 //
 // The boot splash is no longer a cosmetic option: it exists ONLY to deliver
 // updates. This script ships as the FIRST classic script in index.html, so
@@ -11,15 +11,21 @@
 //   2. No manifest (local dev, old deploys) → this script does nothing.
 //      Manifest version === this build's baked version → nothing, app starts
 //      instantly, no splash ever.
-//   3. Mismatch → the splash appears automatically: "New update available"
-//      with an Update button. Nothing is applied until the user presses it —
-//      then the new assets are really downloaded (progress bar + per-file
-//      logs, bytes counted off the wire), a "Getting ready…" step verifies
-//      the download and warms the new shell, and only then the page reloads
-//      into the new version.
-//   4. While the app stays open the manifest is re-checked every 5 minutes
-//      and whenever the tab becomes visible again, so a deploy made mid-
-//      session still reaches the user through the same splash.
+//   3. Mismatch → the update screen appears (ColorOS 17 software-update
+//      look): Liner logo hero, "Website version", a glass card with the
+//      release notes and a "Download update" button. Nothing is applied
+//      until the user presses it.
+//   4. Download keeps the splash on screen (progress bar + per-file logs).
+//      When the bytes are in, the page does NOT refresh — the splash moves
+//      to "Update finished — please let us prepare everything and optimize
+//      for a better experience": the downloaded bytes are written into the
+//      service worker's shell cache asset by asset (the real apply), then a
+//      "Everything is ready — please refresh the page" step hands control
+//      back to the user with a Refresh button.
+//   5. After the refresh the new version boots and the one-time "update is
+//      done" screen shows — the same ColorOS layout ("Ready to listen some
+//      music?"), dismissed with "Let's go!". It only ever appears for the
+//      version that was just applied.
 //
 // The client version is injected at shell-build time by build_beta_shell.sh
 // (esbuild --define) from the same changelog source the deploy script uses —
@@ -33,6 +39,13 @@ type Manifest = {
   assets?: { path: string; bytes: number }[];
 };
 
+type Release = {
+  version: string;
+  date?: string;
+  title?: string;
+  entries?: { type?: string; text?: string }[];
+};
+
 // Baked by build_beta_shell.sh; guarded with typeof so a build that forgets
 // the define degrades to "" instead of throwing a ReferenceError.
 declare const __LINER_CLIENT_VERSION__: string;
@@ -40,6 +53,12 @@ const CLIENT_VERSION: string =
   typeof __LINER_CLIENT_VERSION__ === "string" ? __LINER_CLIENT_VERSION__ : "";
 
 const MANIFEST_URL = "/liner/version.json";
+const CHANGELOG_URL = "/liner/fan/changelog.json";
+// keep in sync with SHELL_CACHE in public/sw.js — the apply writes the
+// downloaded bytes into exactly the cache the service worker serves from
+const SHELL_CACHE = "liner-shell-v8";
+const APPLIED_KEY = "liner_update_applied";
+const ACK_KEY = "liner_whats_new_ack";
 const POLL_MS = 5 * 60 * 1000;
 const VISIBILITY_MIN_MS = 60 * 1000;
 const CONCURRENCY = 2;
@@ -51,6 +70,7 @@ const fmtBytes = (n: number): string =>
 let shownForVersion = ""; // version currently on screen ("" = none)
 let dismissedVersion = ""; // version the user deferred this session
 let running = false;
+let changelogData: Release[] | null = null;
 
 // The removed Appearance toggle left a dead persisted key behind — sweep it.
 try {
@@ -81,6 +101,28 @@ async function fetchManifest(): Promise<Manifest | null> {
   }
 }
 
+async function fetchChangelog(): Promise<Release[]> {
+  if (changelogData) return changelogData;
+  try {
+    const res = await fetch(CHANGELOG_URL, { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as Release[];
+      if (Array.isArray(data) && data.length) {
+        changelogData = data;
+        return data;
+      }
+    }
+  } catch {
+    /* the card just renders without notes */
+  }
+  return [];
+}
+
+function releaseFor(data: Release[], version: string): Release | null {
+  const want = norm(version);
+  return data.find((r) => norm(r.version) === want) ?? null;
+}
+
 function updateAvailable(man: Manifest): boolean {
   // Unknown client version never triggers the splash — a build that could
   // not bake its version must not loop the whole user base into a fake
@@ -93,55 +135,8 @@ function updateAvailable(man: Manifest): boolean {
 // splash UI — plain DOM, no framework: this runs before the app exists
 // ---------------------------------------------------------------------------
 
-let root: HTMLDivElement | null = null;
-
-const CSS = `
-#liner-upd { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column;
-  align-items:center; justify-content:center; background:#000; color:#fff;
-  font-family:Montserrat,ui-sans-serif,system-ui,sans-serif; text-align:center;
-  animation:lu-fade .5s ease both; }
-#liner-upd button, #liner-upd a { font-family:inherit; }
-.lu-logo { width:64px; height:auto; animation:lu-logo .9s ease-out both; }
-.lu-word { margin-top:18px; font-size:28px; font-weight:600; letter-spacing:-0.01em;
-  animation:lu-fade .9s ease-out .15s both; }
-.lu-title { margin-top:26px; font-size:17px; font-weight:600; animation:lu-fade .5s ease-out .2s both; }
-.lu-vers { margin-top:8px; font-size:13px; color:rgba(255,255,255,.65);
-  font-variant-numeric:tabular-nums; animation:lu-fade .5s ease-out .25s both; }
-.lu-btn { margin-top:24px; padding:11px 34px; border:none; border-radius:999px; cursor:pointer;
-  background:#fff; color:#000; font-size:14px; font-weight:600; animation:lu-fade .5s ease-out .3s both;
-  transition:opacity .15s ease; }
-.lu-btn:hover { opacity:.85; }
-.lu-btn:disabled { opacity:.4; cursor:default; }
-.lu-skip { margin-top:14px; background:none; border:none; padding:4px 8px; cursor:pointer;
-  font-size:12px; color:rgba(255,255,255,.5); text-decoration:underline; text-underline-offset:3px; }
-.lu-skip:hover { color:rgba(255,255,255,.8); }
-.lu-barwrap { width:min(340px,80vw); margin-top:22px; }
-.lu-barhead { display:flex; justify-content:space-between; font-size:12px;
-  color:rgba(255,255,255,.7); margin-bottom:8px; font-variant-numeric:tabular-nums; }
-.lu-bar { height:6px; border-radius:999px; background:rgba(255,255,255,.14); overflow:hidden; }
-.lu-fill { height:100%; width:0%; border-radius:999px; background:#fff; transition:width .25s ease; }
-.lu-log { width:min(430px,86vw); height:132px; margin-top:18px; overflow-y:auto; text-align:left;
-  font:11px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:rgba(255,255,255,.6);
-  background:rgba(255,255,255,.06); border-radius:10px; padding:10px 14px;
-  animation:lu-fade .5s ease-out .35s both; }
-.lu-log .ok::before { content:"✓ "; color:#8fd694; }
-.lu-log .bad::before { content:"✗ "; color:#ff8a80; }
-.lu-log .info::before { content:"· "; color:rgba(255,255,255,.4); }
-.lu-ring { position:relative; margin-top:34px; height:56px; width:56px; }
-.lu-ring i { position:absolute; height:6px; width:6px; border-radius:999px; background:#fff;
-  animation:lu-dot 1.2s ease-in-out infinite; }
-.lu-status { margin-top:22px; font-size:14px; color:rgba(255,255,255,.7); }
-@keyframes lu-dot { 0%,100% { opacity:.15; } 40% { opacity:1; } }
-@keyframes lu-fade { from { opacity:0; } to { opacity:1; } }
-@keyframes lu-logo { from { opacity:0; transform:scale(.94); } to { opacity:1; transform:scale(1); } }
-@media (prefers-reduced-motion: reduce) {
-  #liner-upd, .lu-logo, .lu-word, .lu-title, .lu-vers, .lu-btn, .lu-skip, .lu-log, .lu-status { animation:none; }
-  .lu-ring i { animation:none; opacity:.6; }
-}
-`;
-
 const LOGO_SVG =
-  '<svg class="lu-logo" viewBox="0 0 45 35" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<svg viewBox="0 0 45 35" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
   '<path d="M4 0C1.79086 0 0 1.79086 0 4V27.2081C0 30.2751 3.30951 32.201 5.97608 30.6859L13.9629 26.1478C16.6295 24.6327 19.939 26.5587 19.939 29.6256V31C19.939 33.2091 21.7298 35 23.939 35H41C43.2091 35 45 33.2091 45 31V27.5586C45 25.3494 43.2091 23.5586 41 23.5586H35.2783C33.0691 23.5586 31.2783 21.7677 31.2783 19.5586V10.0519C31.2783 6.98497 27.9688 5.05899 25.3022 6.57411L17.3153 11.1121C14.6488 12.6273 11.3393 10.7013 11.3393 7.63433V4C11.3393 1.79086 9.54843 0 7.33929 0H4Z" fill="white"/></svg>';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -160,6 +155,79 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+const CSS = `
+#liner-upd { position:fixed; inset:0; z-index:2147483600; overflow-y:auto;
+  font-family:Montserrat,Inter,system-ui,sans-serif; color:#fff;
+  background:#0a0a12; }
+.lu-glow, .lu-glow::before, .lu-glow::after { content:""; position:fixed; border-radius:999px; filter:blur(90px); pointer-events:none; }
+.lu-glow { top:-18%; left:-12%; width:62vw; height:52vh; background:rgba(88,58,208,.5); }
+.lu-glow::before { top:auto; bottom:-22%; right:-14%; left:auto; width:58vw; height:56vh; background:rgba(232,110,58,.34); }
+.lu-glow::after { top:26%; right:8%; left:auto; width:34vw; height:34vh; background:rgba(226,74,134,.22); }
+.lu-wrap { position:relative; min-height:100%; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:18px; padding:34px 16px 40px; box-sizing:border-box; }
+.lu-hero { display:flex; flex-direction:column; align-items:center; gap:10px; animation:lu-fade .5s ease-out both; }
+.lu-hero svg { width:96px; height:auto; filter:drop-shadow(0 8px 30px rgba(140,120,255,.45)); animation:lu-logo .6s cubic-bezier(.2,.8,.2,1) both; }
+.lu-name { font-size:30px; font-weight:800; letter-spacing:.01em; }
+.lu-sub { font-size:12px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.55); }
+.lu-card { width:min(440px,94vw); max-height:min(62vh,560px); overflow-y:auto; border-radius:24px;
+  background:rgba(16,14,28,.55); border:1px solid rgba(255,255,255,.12);
+  backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px);
+  box-shadow:0 30px 90px rgba(0,0,0,.55); padding:20px 20px 18px; box-sizing:border-box;
+  animation:lu-rise .5s cubic-bezier(.2,.8,.2,1) both; }
+.lu-cardhead { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.lu-cardhead h2 { margin:0; font-size:17px; font-weight:800; }
+.lu-badge { flex-shrink:0; font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+  color:#fff; background:rgba(255,255,255,.14); border-radius:999px; padding:4px 10px; }
+.lu-badge.live { background:rgba(64,200,120,.25); }
+.lu-verline { margin:7px 0 0; font-size:12.5px; color:rgba(255,255,255,.72); font-variant-numeric:tabular-nums; }
+.lu-divider { height:1px; background:rgba(255,255,255,.12); margin:14px 0; }
+.lu-abouthead { display:flex; align-items:center; justify-content:space-between; font-size:13.5px; font-weight:800; }
+.lu-reltitle { margin:10px 0 6px; font-size:14.5px; font-weight:700; line-height:1.35; }
+.lu-entry { display:flex; gap:8px; align-items:baseline; margin:0 0 8px; font-size:12.5px; line-height:1.5; color:rgba(255,255,255,.82); }
+.lu-tag { flex-shrink:0; font-size:9.5px; font-weight:800; letter-spacing:.05em; text-transform:uppercase;
+  border-radius:6px; padding:2px 7px; margin-top:1px; }
+.lu-tag.added { background:rgba(63,174,90,.22); color:#7fe39c; }
+.lu-tag.fixed { background:rgba(74,144,226,.22); color:#8ab6f2; }
+.lu-tag.changed, .lu-tag.removed { background:rgba(224,140,63,.22); color:#eeb27a; }
+.lu-tag.info { background:rgba(255,255,255,.12); color:rgba(255,255,255,.8); }
+.lu-music { margin:14px 0 2px; font-size:13px; font-weight:600; color:rgba(255,255,255,.85); }
+.lu-barwrap { width:100%; margin-top:16px; }
+.lu-barhead { display:flex; justify-content:space-between; font-size:12px;
+  color:rgba(255,255,255,.7); margin-bottom:8px; font-variant-numeric:tabular-nums; }
+.lu-bar { height:6px; border-radius:999px; background:rgba(255,255,255,.14); overflow:hidden; }
+.lu-fill { height:100%; width:0%; border-radius:999px; background:#fff; transition:width .25s ease; }
+.lu-log { width:100%; height:120px; margin-top:14px; overflow-y:auto; text-align:left;
+  font:11px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:rgba(255,255,255,.6);
+  background:rgba(255,255,255,.06); border-radius:10px; padding:10px 14px; box-sizing:border-box; }
+.lu-log .ok::before { content:"✓ "; color:#8fd694; }
+.lu-log .bad::before { content:"✗ "; color:#ff8a80; }
+.lu-log .info::before { content:"· "; color:rgba(255,255,255,.4); }
+.lu-ring { position:relative; margin:26px auto 0; height:56px; width:56px; }
+.lu-ring i { position:absolute; height:6px; width:6px; border-radius:999px; background:#fff;
+  animation:lu-dot 1.2s ease-in-out infinite; }
+.lu-status { margin-top:16px; font-size:13px; color:rgba(255,255,255,.72); text-align:center; font-variant-numeric:tabular-nums; }
+.lu-cta { all:unset; display:block; width:min(440px,94vw); box-sizing:border-box; text-align:center; cursor:pointer;
+  background:linear-gradient(90deg,#2f6bff,#3ec6ff); color:#fff; font-size:14.5px; font-weight:800;
+  border-radius:999px; padding:14px 18px; box-shadow:0 14px 40px rgba(47,107,255,.4);
+  transition:transform .12s ease, filter .12s ease; animation:lu-rise .5s ease-out .1s both; }
+.lu-cta:hover { filter:brightness(1.08); }
+.lu-cta:active { transform:scale(.98); }
+.lu-cta:disabled { opacity:.65; cursor:default; }
+.lu-skip { all:unset; cursor:pointer; font-size:12px; font-weight:600; color:rgba(255,255,255,.55);
+  padding:6px 10px; border-radius:8px; animation:lu-fade .5s ease-out .2s both; }
+.lu-skip:hover { color:#fff; background:rgba(255,255,255,.08); }
+@keyframes lu-dot { 0%,100% { opacity:.15; } 40% { opacity:1; } }
+@keyframes lu-fade { from { opacity:0; } to { opacity:1; } }
+@keyframes lu-rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+@keyframes lu-logo { from { opacity:0; transform:scale(.94); } to { opacity:1; transform:scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  #liner-upd, .lu-hero svg, .lu-card, .lu-cta, .lu-skip, .lu-log, .lu-status { animation:none; }
+  .lu-ring i { animation:none; opacity:.6; }
+}
+`;
+
+let root: HTMLDivElement | null = null;
+
 function ring(): HTMLDivElement {
   const box = el("div", { class: "lu-ring", "aria-hidden": "true" });
   for (let i = 0; i < 8; i++) {
@@ -174,48 +242,97 @@ function ring(): HTMLDivElement {
   return box;
 }
 
-type Phase = "available" | "downloading" | "preparing" | "error";
-
-function render(man: Manifest, phase: Phase): void {
-  const version = man.version;
+/** Hero + glass card shell shared by every screen. */
+function openSurface(
+  opts: { logoGlow?: boolean } = {},
+): { wrap: HTMLDivElement; card: HTMLDivElement } {
   if (!root) {
     root = el("div", { id: "liner-upd", role: "alertdialog", "aria-label": "Liner update" });
     document.body.append(root);
   }
-  root.replaceChildren(el("style", { textContent: CSS }), el("div", { innerHTML: LOGO_SVG }));
-  const card = root.lastElementChild as HTMLElement;
-  card.append(el("p", { class: "lu-word", textContent: "Liner" }));
+  root.replaceChildren(el("style", { textContent: CSS }), el("div", { class: "lu-glow", "aria-hidden": "true" }));
+  const wrap = el("div", { class: "lu-wrap" });
+  const hero = el("div", { class: "lu-hero" });
+  const logoBox = el("div", { innerHTML: LOGO_SVG });
+  const svg = logoBox.firstElementChild as SVGSVGElement | null;
+  if (svg && opts.logoGlow === false) svg.style.filter = "none";
+  hero.append(logoBox, el("div", { class: "lu-name", textContent: "Liner" }),
+    el("div", { class: "lu-sub", textContent: "Website version" }));
+  const card = el("div", { class: "lu-card" });
+  wrap.append(hero, card);
+  root.append(wrap);
+  return { wrap, card };
+}
 
-  const download = (): void => {
-    if (running) return;
-    render(man, "downloading");
-  };
+function entriesFor(release: Release | null): HTMLElement {
+  const box = el("div");
+  if (!release) {
+    box.append(el("p", { class: "lu-entry", textContent: "Performance and stability improvements." }));
+    return box;
+  }
+  if (release.title) box.append(el("p", { class: "lu-reltitle", textContent: release.title }));
+  for (const e of release.entries ?? []) {
+    const type = (e.type ?? "info").toLowerCase();
+    box.append(
+      el("div", { class: "lu-entry" },
+        el("span", { class: `lu-tag ${type}`, textContent: type }),
+        el("span", { textContent: e.text ?? "" })),
+    );
+  }
+  if (!box.childElementCount) {
+    box.append(el("p", { class: "lu-entry", textContent: "Performance and stability improvements." }));
+  }
+  return box;
+}
+
+function logLine(log: HTMLElement, cls: string, text: string): void {
+  const line = el("div", { class: cls, textContent: text });
+  log.append(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+type Phase = "available" | "downloading" | "optimizing" | "ready" | "error";
+
+function render(man: Manifest, phase: Phase, notes?: { total: Release | null }): void {
+  const version = norm(man.version);
+  const { card } = openSurface();
+
+  const totalBytes = (man.assets ?? []).reduce((s, a) => s + (a.bytes || 0), 0);
 
   if (phase === "available" || phase === "error") {
-    card.append(
-      el("p", { class: "lu-title", textContent: phase === "error" ? "Update failed" : "New update available" }),
-      el("p", {
-        class: "lu-vers",
-        textContent: CLIENT_VERSION ? `v${norm(CLIENT_VERSION)} → v${norm(version)}${phase === "error" ? " — the download will be retried" : ""}` : `A new version (${norm(version)}) is ready to install`,
-      }),
-    );
-    const btn = el("button", {
-      class: "lu-btn",
-      textContent: phase === "error" ? "Retry update" : "Update now",
+    const head = el("div", { class: "lu-cardhead" },
+      el("h2", { textContent: "Software version" }),
+      el("span", { class: "lu-badge", textContent: phase === "error" ? "Retrying" : "Update available" }));
+    card.append(head,
+      el("p", { class: "lu-verline", textContent: `v${version} · ${totalBytes > 0 ? fmtBytes(totalBytes) : "update"}${man.generatedAt ? ` · ${new Date(man.generatedAt).toLocaleDateString()}` : ""}` }),
+      el("div", { class: "lu-divider" }));
+    const about = el("div", { class: "lu-abouthead" },
+      el("span", { textContent: "About this update" }));
+    card.append(about, entriesFor(notes?.total ?? null));
+    if (phase === "error") {
+      card.append(el("p", { class: "lu-status", textContent: "The download failed — press the button to retry." }));
+    }
+    const btn = el("button", { class: "lu-cta", textContent: phase === "error" ? "Retry update" : "Download update" });
+    btn.addEventListener("click", () => {
+      if (running) return;
+      render(man, "downloading", notes);
     });
-    btn.addEventListener("click", download);
     const skip = el("button", { class: "lu-skip", textContent: "Continue on this version" });
     skip.addEventListener("click", () => {
-      dismissedVersion = norm(version);
+      dismissedVersion = version;
       closeSplash();
     });
-    card.append(btn, skip);
+    root!.append(btn, skip);
     return;
   }
 
   if (phase === "downloading") {
-    card.append(el("p", { class: "lu-title", textContent: "Downloading new update" }),
-      el("p", { class: "lu-vers", textContent: "this can take a few minutes — you can keep this window open" }));
+    card.append(
+      el("div", { class: "lu-cardhead" },
+        el("h2", { textContent: "Downloading update" }),
+        el("span", { class: "lu-badge", textContent: `v${version}` })),
+      el("p", { class: "lu-verline", textContent: "you can keep using this window — the page will not refresh by itself" }),
+    );
     const head = el("div", { class: "lu-barhead" });
     const pct = el("span", { textContent: "0%" });
     const bytes = el("span", { textContent: "" });
@@ -225,16 +342,39 @@ function render(man: Manifest, phase: Phase): void {
     );
     const log = el("div", { class: "lu-log", "aria-live": "polite" });
     card.append(log);
-    void runUpdate(man, { pct, bytes, fill: card.querySelector(".lu-fill") as HTMLElement, log });
+    void runUpdate(man, notes, { pct, bytes, fill: card.querySelector(".lu-fill") as HTMLElement, log });
     return;
   }
 
-  // preparing
-  card.append(el("p", { class: "lu-title", textContent: "Getting ready…" }),
-    el("p", { class: "lu-vers", textContent: `preparing v${norm(version)} — the app restarts by itself` }));
-  const log = el("div", { class: "lu-log", "aria-live": "polite" });
-  card.append(ring(), log);
-  void runPrepare(man, log);
+  if (phase === "optimizing") {
+    card.append(
+      el("div", { class: "lu-cardhead" },
+        el("h2", { textContent: "Update finished" }),
+        el("span", { class: "lu-badge live", textContent: `v${version}` })),
+      el("p", { class: "lu-verline", textContent: "please let us prepare everything and optimize for a better experience" }),
+      el("div", { class: "lu-divider" }),
+      ring(),
+      el("p", { class: "lu-status", "aria-live": "polite", textContent: "Getting ready…" }),
+    );
+    void runOptimize(man, card.querySelector(".lu-status") as HTMLElement);
+    return;
+  }
+
+  // ready — the download AND the apply are done; the user presses refresh
+  card.append(
+    el("div", { class: "lu-cardhead" },
+      el("h2", { textContent: "Everything is ready" }),
+      el("span", { class: "lu-badge live", textContent: `v${version}` })),
+    el("p", { class: "lu-verline", textContent: "Update finished — please refresh the page to start the new version." }),
+    el("div", { class: "lu-divider" }),
+    el("p", { class: "lu-music", textContent: `v${version} is installed and waiting. Refresh whenever you like — your music keeps playing until then.` }),
+  );
+  const btn = el("button", { class: "lu-cta", textContent: "Refresh now" });
+  btn.addEventListener("click", () => {
+    btn.disabled = true;
+    location.reload();
+  });
+  root!.append(btn);
 }
 
 function closeSplash(): void {
@@ -243,19 +383,13 @@ function closeSplash(): void {
   shownForVersion = "";
 }
 
-function logLine(log: HTMLElement, cls: string, text: string): void {
-  const line = el("div", { class: cls, textContent: text });
-  log.append(line);
-  log.scrollTop = log.scrollHeight;
-}
-
 // ---------------------------------------------------------------------------
-// the update pipeline — real bytes, real logs, apply only at the end
+// the update pipeline — real bytes, staged into the service worker's cache
 // ---------------------------------------------------------------------------
 
 type Progress = { pct?: HTMLElement; bytes?: HTMLElement; fill?: HTMLElement; log: HTMLElement };
 
-async function runUpdate(man: Manifest, p?: Progress): Promise<void> {
+async function runUpdate(man: Manifest, notes: { total: Release | null } | undefined, p?: Progress): Promise<void> {
   if (running) return;
   running = true;
   const log = p?.log ?? el("div");
@@ -263,14 +397,14 @@ async function runUpdate(man: Manifest, p?: Progress): Promise<void> {
     .filter((a) => a.path);
   const goto = (phase: Phase): void => {
     running = false;
-    render(man, phase);
+    render(man, phase, notes);
   };
 
   if (!assets.length) {
     // No asset list to pre-fetch — still fine: the reload itself pulls the
-    // new shell. Go straight to preparing.
+    // new shell. Skip straight to the optimize/apply step.
     running = false;
-    render(man, "preparing");
+    render(man, "optimizing", notes);
     return;
   }
 
@@ -280,6 +414,7 @@ async function runUpdate(man: Manifest, p?: Progress): Promise<void> {
     let done = 0;
     let received = 0;
     const failures: string[] = [];
+    const downloaded = new Map<string, ArrayBuffer>(); // the real payload
     const queue = [...assets];
 
     const setProgress = (): void => {
@@ -294,14 +429,24 @@ async function runUpdate(man: Manifest, p?: Progress): Promise<void> {
       try {
         const res = await fetch(asset.path, { cache: "default" });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        const chunks: Uint8Array[] = [];
         const reader = res.body.getReader();
         for (;;) {
           const { done: fin, value } = await reader.read();
           if (fin) break;
           fileBytes += value.length;
           received += value.length;
+          chunks.push(value);
           setProgress();
         }
+        const parts: Uint8Array[] = chunks;
+        const merged = new Uint8Array(fileBytes);
+        let off = 0;
+        for (const c of parts) {
+          merged.set(c, off);
+          off += c.length;
+        }
+        downloaded.set(asset.path, merged.buffer);
         done += 1;
         logLine(log, "ok", `${asset.path.replace("/liner/", "")} — ${fmtBytes(fileBytes)}`);
       } catch (err) {
@@ -328,29 +473,133 @@ async function runUpdate(man: Manifest, p?: Progress): Promise<void> {
     }
 
     logLine(log, "ok", "download complete");
-    goto("preparing");
+    stashAssets(downloaded);
+    running = false;
+    render(man, "optimizing", notes);
   } catch (err) {
     logLine(log, "bad", err instanceof Error ? err.message : "unexpected error");
     goto("error");
   }
 }
 
-async function runPrepare(man: Manifest, log: HTMLElement): Promise<void> {
+/** The downloaded payload, held between the download and the apply. */
+type StashedAsset = { path: string; bytes: ArrayBuffer; type: string };
+let stash: StashedAsset[] = [];
+
+function stashAssets(map: Map<string, ArrayBuffer>): void {
+  stash = [...map.entries()].map(([path, bytes]) => {
+    let type = "application/octet-stream";
+    if (path.endsWith(".js")) type = "text/javascript; charset=utf-8";
+    else if (path.endsWith(".css")) type = "text/css; charset=utf-8";
+    else if (path.endsWith(".html")) type = "text/html; charset=utf-8";
+    else if (path.endsWith(".json")) type = "application/json";
+    else if (path.endsWith(".png")) type = "image/png";
+    else if (path.endsWith(".svg")) type = "image/svg+xml";
+    else if (path.endsWith(".ico")) type = "image/x-icon";
+    else if (path.endsWith(".woff2")) type = "font/woff2";
+    return { path, bytes, type };
+  });
+}
+
+/**
+ * The real apply: every downloaded asset goes into the service worker's
+ * shell cache, and the new shell document is refreshed alongside — after
+ * the reload the new version boots from staged bytes, even offline.
+ */
+async function runOptimize(man: Manifest, status: HTMLElement): Promise<void> {
   if (running) return;
   running = true;
+  const version = norm(man.version);
   try {
-    logLine(log, "info", "getting ready …");
-    // Warm the new shell document into the HTTP cache so the reload that
-    // applies the update starts drawing immediately.
-    await fetch("/liner/", { cache: "reload" });
-    logLine(log, "ok", "new version verified");
-    logLine(log, "info", "launching v" + norm(man.version) + " …");
-    await new Promise((r) => setTimeout(r, 900));
-    location.reload();
-  } catch (err) {
-    logLine(log, "bad", err instanceof Error ? err.message : "prepare failed");
+    const list = [...stash];
+    if (typeof caches !== "undefined" && list.length) {
+      const cache = await caches.open(SHELL_CACHE);
+      let applied = 0;
+      for (const item of list) {
+        const res = new Response(item.bytes, {
+          headers: { "content-type": item.type, "cache-control": "public, max-age=31536000, immutable" },
+        });
+        await cache.put(item.path, res);
+        applied += 1;
+        status.textContent = `Optimizing… ${applied}/${list.length}`;
+      }
+      // the new shell document itself — served network-first anyway, but a
+      // warm copy makes the post-refresh boot instant (and offline-ready)
+      const doc = await fetch("/liner/index.html", { cache: "no-store" });
+      if (doc.ok) {
+        await cache.put("/liner/index.html", doc.clone());
+        await cache.put("/liner/", doc.clone()).catch(() => {});
+      }
+    } else {
+      // no CacheStorage (private mode etc.) — the reload still pulls
+      // everything fresh from the network
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    stash = [];
+    // remember the applied version so the next boot shows the one-time
+    // "update is done" setup screen
+    try {
+      localStorage.setItem(APPLIED_KEY, JSON.stringify({ version, at: Date.now() }));
+    } catch { /* private mode — the setup screen just never shows */ }
+    status.textContent = "Everything is ready.";
+    await new Promise((r) => setTimeout(r, 700));
     running = false;
-    render(man, "error");
+    render(man, "ready");
+  } catch {
+    status.textContent = "Preparing failed — the refresh will still fetch the new version.";
+    running = false;
+    await new Promise((r) => setTimeout(r, 1200));
+    render(man, "ready");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// the one-time post-update setup screen (ColorOS-style "what's new")
+// ---------------------------------------------------------------------------
+
+function renderWhatsNew(release: Release | null, version: string): void {
+  const { card } = openSurface({ logoGlow: true });
+  card.append(
+    el("div", { class: "lu-cardhead" },
+      el("h2", { textContent: "Software version" }),
+      el("span", { class: "lu-badge live", textContent: "Installed" })),
+    el("p", { class: "lu-verline", textContent: `v${version}${release?.date ? ` · ${release.date}` : ""}` }),
+    el("div", { class: "lu-divider" }),
+    el("div", { class: "lu-abouthead" }, el("span", { textContent: "About this update" })),
+    entriesFor(release),
+    el("p", { class: "lu-music", textContent: "Ready to listen some music?" }),
+  );
+  const btn = el("button", { class: "lu-cta", textContent: "Let's go!" });
+  btn.addEventListener("click", () => {
+    try {
+      localStorage.setItem(ACK_KEY, version);
+    } catch { /* private mode */ }
+    closeSplash();
+  });
+  root!.append(btn);
+}
+
+async function maybeShowWhatsNew(): Promise<void> {
+  if (!CLIENT_VERSION) return;
+  let applied: { version?: string } | null = null;
+  try {
+    applied = JSON.parse(localStorage.getItem(APPLIED_KEY) ?? "null") as { version?: string } | null;
+  } catch { applied = null; }
+  const version = norm(applied?.version ?? "");
+  if (!version || version !== norm(CLIENT_VERSION)) return;
+  let ack = "";
+  try {
+    ack = norm(localStorage.getItem(ACK_KEY) ?? "");
+  } catch { /* private mode — show the screen every boot? no: skip it */ }
+  if (!ack) {
+    const data = await fetchChangelog();
+    renderWhatsNew(releaseFor(data, version), version);
+    return;
+  }
+  if (ack !== version) {
+    // a NEWER applied version than the one acknowledged → show again
+    const data = await fetchChangelog();
+    renderWhatsNew(releaseFor(data, version), version);
   }
 }
 
@@ -367,10 +616,12 @@ async function check(): Promise<void> {
   const version = norm(man.version);
   if (running || shownForVersion === version || dismissedVersion === version) return;
   shownForVersion = version;
-  render(man, "available");
+  const data = await fetchChangelog();
+  render(man, "available", { total: releaseFor(data, version) });
 }
 
 function boot(): void {
+  void maybeShowWhatsNew();
   void check();
   setInterval(() => void check(), POLL_MS);
   document.addEventListener("visibilitychange", () => {

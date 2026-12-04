@@ -1,12 +1,8 @@
 import { useState, useEffect } from "react";
-import { useToast } from "@/shared/ui";
-import { useTranslation } from "@/languages";
 import { APP_VERSION } from "@/shared/config/version";
 import { useUpdaterStore } from "@/features/updater";
 
 export function useAboutAppVersion() {
-  const { t } = useTranslation();
-  const { toast } = useToast();
 
   const [appVersion, setAppVersion] = useState(APP_VERSION);
   const [bundleInfo, setBundleInfo] = useState<{
@@ -50,17 +46,12 @@ export function useAboutAppVersion() {
       const updateInfo = useUpdaterStore.getState().updateInfo;
       if (status === "available" && updateInfo) {
         useUpdaterStore.getState().openDialog();
-      } else {
-        toast(
-          t("settings.about.latest_version_toast", { version: appVersion }),
-          "info",
-        );
       }
+      // up-to-date is silent now — the owner asked the "You are running the
+      // latest version (v… website port by JayJoice)" toast gone; the check
+      // still lands as the "· 07:05 PM" timestamp on the client line
     } catch {
-      toast(
-        t("settings.about.latest_version_toast", { version: appVersion }),
-        "info",
-      );
+      // a failed check stays silent too — the timestamp below still updates
     } finally {
       setCheckingUpdate(false);
       const now = new Date();

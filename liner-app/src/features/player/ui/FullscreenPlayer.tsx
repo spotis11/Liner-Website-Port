@@ -123,7 +123,11 @@ export function FullscreenPlayer({
     !lyricsError &&
     (instrumental || plainLyrics === "[INSTRUMENTAL]");
   const isLyricsLoading = !hasLyrics && lyricsLoading;
-  const isLyricsMissing = isMatchingTrack && !hasLyrics && !lyricsLoading;
+  // the "no lyrics found" status only belongs to a pane the user asked for:
+  // with the Lyrics pill OFF the notch stays quiet (owner report — turning
+  // the lyrics toggle off used to keep showing "no lyrics found")
+  const isLyricsMissing =
+    isMatchingTrack && !hasLyrics && !lyricsLoading && lyricsVisible;
   const hasTrackQuery = Boolean(currentTrack?.title || currentTrack?.artists);
   const showLyricsControls =
     isMatchingTrack &&

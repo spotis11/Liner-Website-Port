@@ -992,12 +992,18 @@ function openArrpc(): void {
 }
 
 function installDiscordRpc(): void {
-  // PRIMARY: the unofficial local bridge — probe now and re-probe every 45s
-  // so plugging arRPC in later Just Works. Silent: no UI, no token.
-  openArrpc();
-  setInterval(() => {
-    if (!arrpcAlive && !arrpcProbing) openArrpc();
-  }, 45_000);
+  // PRIMARY: the unofficial local bridge — probe ONLY when the user opts in
+  // (localStorage.liner_web_arrpc = "1"). Unconditional probing of
+  // ws://127.0.0.1:1337 printed ERR_CONNECTION_REFUSED pairs at boot and on
+  // every 45s re-probe for everyone who does not run arRPC locally (owner
+  // report). With the flag set, the old behavior returns: probe now, re-probe
+  // every 45s so plugging arRPC in later Just Works. Silent: no UI, no token.
+  if (lsGetCompat("liner_web_arrpc") === "1") {
+    openArrpc();
+    setInterval(() => {
+      if (!arrpcAlive && !arrpcProbing) openArrpc();
+    }, 45_000);
+  }
   // FALLBACK (silent): the classic direct-gateway method with a device-local
   // token, only when arRPC is not reachable and the user stored a token.
   const saved = lsGetCompat(DISCORD_TOKEN_KEY);

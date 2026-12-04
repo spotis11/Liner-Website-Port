@@ -34,6 +34,14 @@ export function AboutTab({ searchQuery }: { searchQuery?: string }) {
 
   if (!isMatch) return null;
 
+  // APP_VERSION on the web port already carries the port tag ("0.2.20
+  // (website port by JayJoice)") — appending it again doubled the phrase on
+  // the client line ("… by JayJoice) (website port by JayJoice)"). Only add
+  // the tag when the version string does not have it (real desktop builds).
+  const portTag = appVersion.includes("website port")
+    ? ""
+    : " (website port by JayJoice)";
+
   return (
     <div className="relative flex min-h-[340px] w-full flex-col overflow-hidden rounded-panel bg-fill-subtle p-[28px]">
       <AboutBackdrop />
@@ -59,9 +67,13 @@ export function AboutTab({ searchQuery }: { searchQuery?: string }) {
 
       <div className="relative mt-auto flex flex-col items-start gap-[10px] pt-[40px]">
         <span className="text-body text-text-secondary select-none">
+          {/* APP_VERSION on the web port already carries the port tag
+              ("0.2.20 (website port by JayJoice)") — appending it again
+              doubled the phrase on the client line. Only add the tag when
+              the version string does not have it (real desktop builds). */}
           {bundleInfo?.isOta
-            ? `Client ${bundleInfo.bundleVersion}${bundleInfo.sha256 ? ` (${bundleInfo.sha256.slice(0, 7)})` : ""} · Core ${appVersion} (website port by JayJoice)`
-            : `Client v${appVersion} (website port by JayJoice)`}
+            ? `Client ${bundleInfo.bundleVersion}${bundleInfo.sha256 ? ` (${bundleInfo.sha256.slice(0, 7)})` : ""} · Core ${appVersion}${portTag}`
+            : `Client v${appVersion}${portTag}`}
           {lastCheckedTime ? ` · ${lastCheckedTime}` : ""}
         </span>
         <button

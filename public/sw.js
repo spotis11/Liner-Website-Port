@@ -11,7 +11,7 @@
  *  - audio offline support lives in IndexedDB (downloads feature) — this SW
  *    deliberately ignores Range requests so <audio> keeps streaming semantics
  */
-const SHELL_CACHE = "liner-shell-v7";
+const SHELL_CACHE = "liner-shell-v8";
 const COVER_CACHE = "liner-covers-v2";
 const COVER_MAX_ENTRIES = 600;
 
@@ -181,6 +181,10 @@ self.addEventListener("fetch", (event) => {
   // the Next.js backend is always network-only (auth, freshness, relay)
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/v1/")) return;
+  // the updater's manifest and release notes must NEVER come from a cache —
+  // a cached version.json would hide every future update from this client
+  if (url.pathname === "/liner/version.json") return;
+  if (url.pathname.startsWith("/liner/fan/")) return;
 
   if (request.mode === "navigate") {
     event.respondWith(shellFetch(request));

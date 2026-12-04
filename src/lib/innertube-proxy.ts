@@ -57,6 +57,27 @@ export async function proxyInnertube(
   let body: ArrayBuffer | undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
     body = await request.arrayBuffer();
+    // YouTube.js' session bootstrap can POST /youtubei/v1/config with an
+    // EMPTY body (its cached-session deserialization path); YouTube answers
+    // 400 and the renderer console shows the failure on every cold boot.
+    // Supply the minimal context YouTube.js wants — verified live: the same
+    // endpoint 200s with this body, 400s without one.
+    const rel = relative.replace(/^\/+/, "");
+    if ((!body || body.byteLength === 0) && rel === "v1/config") {
+      body = new TextEncoder().encode(
+        JSON.stringify({
+          context: {
+            client: {
+              clientName: "WEB",
+              clientVersion: "2.20240101.00.00",
+              hl: "en",
+              gl: "US",
+            },
+          },
+        }),
+      ).buffer as ArrayBuffer;
+      headers.set("content-type", "application/json");
+    }
   }
 
   let upstream: Response;

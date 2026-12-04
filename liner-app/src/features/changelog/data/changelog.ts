@@ -19,6 +19,37 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.4",
+    date: "2026-12-04",
+    title: "The update flow goes ColorOS, the PWA is back",
+    entries: [
+      {
+        type: "added",
+        text: "The update flow is a real staged experience now: the update screen shows the Liner logo, the version and the release notes ColorOS-style; after the download the page does NOT refresh by itself — the splash says \"update finished, let us prepare everything and optimize for a better experience\" while the new files are really applied, then asks you to refresh. After the refresh a one-time \"update is done\" screen greets you — ready to listen some music? — with a Let's go! button.",
+      },
+      {
+        type: "added",
+        text: "PWA is back: the app is installable again (manifest, theme color, app icons) and the root service worker is registered once more — the offline shell and the cover cache work on every route. The updater's version manifest is explicitly excluded from the worker's caches so updates keep landing.",
+      },
+      {
+        type: "fixed",
+        text: "The AI Translate pill in the fullscreen player is a real toggle now — pressing it switches the app's own AI translate feature on and off (the same switch Settings → AI Translate drives) and lights up while translation is active. The old disconnected translate panel is gone.",
+      },
+      {
+        type: "fixed",
+        text: "The About card no longer says \"website port by JayJoice\" twice on the client line, and the \"You are running the latest version\" banner after a check is gone — the check timestamp stays.",
+      },
+      {
+        type: "fixed",
+        text: "Turning the Lyrics pill off now really silences the top notch: the \"no lyrics found\" status only shows while lyrics are toggled on and none were found for the song.",
+      },
+      {
+        type: "fixed",
+        text: "Console noise cleanup: the realtime websocket no longer retries a 503 handshake all session long on the website, the local arRPC bridge probe (the ws://127.0.0.1:1337 errors) is opt-in via localStorage.liner_web_arrpc=\"1\", and the empty-body YouTube config call is answered server-side instead of failing with 400.",
+      },
+    ],
+  },
+  {
     version: "2.3.3",
     date: "2026-12-02",
     title: "The original lyrics are back",

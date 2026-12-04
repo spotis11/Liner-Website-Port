@@ -26,6 +26,10 @@ BETA_BASE=/liner
 
 cd "$ROOT/liner-app"
 
+# 0) the changelog.json the updater's what's-new screen and the deploy
+#    announce read — regenerate from the TS source so it is never stale
+bash "$ROOT/scripts/extract_changelog_json.sh"
+
 # 1) bundle the shim + the fan feature layer (esbuild, IIFE classic scripts)
 if ! npx --yes esbuild web-beta/shim.ts --bundle --format=iife --target=es2022 --minify --outfile="$OUT/shim.js" 2>/tmp/esbuild-fallback.log; then
   echo "esbuild unavailable — using committed web-beta/shim.js" >&2
@@ -62,6 +66,8 @@ cp "$OUT/shim.js" "$DIST/$SHIM_NAME"
 cp "$OUT/fan-features.js" "$DIST/$FAN_NAME"
 cp "$OUT/updater.js" "$DIST/$UPD_NAME"
 cp "$OUT/changelog.json" "$DIST/fan/changelog.json"
+# PWA service-worker registration (static, CSP requires a file not inline JS)
+cp "$OUT/pwa.js" "$DIST/pwa.js"
 
 # 3) index.html: shim first (classic script), the app module, then the fan
 #    layer (classic script, after the module so it finds the booted app).
@@ -81,7 +87,18 @@ assert "<head>" in src
 out = src.replace(
     "<head>",
     '<head>\n    <base href="' + base + '/">\n'
-    '    <style>[data-window-controls],.window-controls-pill{display:none!important}</style>',
+    '    <style>[data-window-controls],.window-controls-pill{display:none!important}</style>\n'
+    # PWA: installable app + offline shell via the root service worker. The
+    # old fan SPA carried these head tags; the beta shell lost them when it
+    # became the only UI — the owner noticed the PWA gone. /manifest is
+    # root-scope and its icons live under /liner/ (kept by the publish step).
+    '    <link rel="manifest" href="/manifest.webmanifest">\n'
+    '    <meta name="theme-color" content="#0d0d10">\n'
+    '    <meta name="mobile-web-app-capable" content="yes">\n'
+    '    <meta name="apple-mobile-web-app-capable" content="yes">\n'
+    '    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n'
+    '    <meta name="apple-mobile-web-app-title" content="Liner">\n'
+    '    <link rel="apple-touch-icon" href="/liner/icon-192.png">',
     1,
 )
 # the updater runs FIRST so it can check /liner/version.json while everything
@@ -91,10 +108,12 @@ shim = f'    <script src="{base}/{shim_name}"></script>\n'
 fan = f'    <script defer src="{base}/{fan_name}"></script>\n'
 assert "<script" in out
 out = out.replace("    <script", upd + shim + "    <script", 1)
-# append the fan layer after the app module script tag
+# append the fan layer after the app module script tag, then the PWA worker
+# registration (deferred; it only acts on the load event)
+pwa = '    <script defer src="' + base + '/pwa.js"></script>\n'
 parts = out.rsplit("</script>", 1)
 assert len(parts) == 2, "unexpected index.html shape"
-out = parts[0] + "</script>\n" + fan + "</script>" + parts[1]
+out = parts[0] + "</script>\n" + fan + pwa + "</script>" + parts[1]
 open("/home/z/my-project/liner-app/dist/index.html", "w").write(out)
 print(f"index.html: absolute {base}/ refs + base + controls CSS, updater -> {upd_name}, shim -> {shim_name}, fan -> {fan_name}")
 for m in re.findall(r'(?:src|href)="[^"]+"', out)[:8]:
@@ -134,7 +153,7 @@ cp -r "$DIST/assets" "$ROOT/public/liner/assets"
 cp "$DIST/index.html" "$DIST/potworker.html" "$ROOT/public/liner/"
 # the beta registers cover-sw.js at scope "/" — ship it (headers() allows it)
 cp "$BETA/dist/cover-sw.js" "$ROOT/public/liner/cover-sw.js"
-cp "$DIST/$SHIM_NAME" "$DIST/$FAN_NAME" "$DIST/$UPD_NAME" "$ROOT/public/liner/"
+cp "$DIST/$SHIM_NAME" "$DIST/$FAN_NAME" "$DIST/$UPD_NAME" "$DIST/pwa.js" "$ROOT/public/liner/"
 cp -r "$DIST/fan" "$ROOT/public/liner/fan"
 for icon in icon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png; do
   if [ -f "/tmp/liner-icon-$icon" ]; then cp "/tmp/liner-icon-$icon" "$ROOT/public/liner/$icon"; fi

@@ -23,6 +23,7 @@ import {
   useLastfmSync,
 } from "@/features/lastfm";
 import { useAiTranslatePrefetch } from "@/features/lyrics";
+import { installAiTranslateFanBridge } from "@/features/lyrics/aiTranslate/fanBridge";
 import { AppRoutes } from "./routes";
 import DeeplinkHandler from "./DeeplinkHandler";
 import EnvironmentWarning from "./EnvironmentWarning";
@@ -51,10 +52,26 @@ function HiddenSync() {
 }
 
 function RealtimeSync() {
-  // website port: /v1/realtime/ws is a desktop relay surface — the web has no
-  // WS server, so skip the sync instead of hammering a 503 handshake forever
-  if (typeof window !== "undefined" && !window.linerElectron) return null;
+  // website port: /v1/realtime/ws is a desktop relay surface — the web has
+  // no WS server, so skip the sync instead of hammering a 503 handshake
+  // forever. NOTE: the shim also defines window.linerElectron (platform
+  // "web"), so the check must look at the platform, not just the bridge's
+  // existence — the old `!window.linerElectron` gate never fired on the web
+  // and the socket retried all session long.
+  const platform =
+    typeof window !== "undefined"
+      ? ((window as unknown as { linerElectron?: { platform?: string } })
+          .linerElectron?.platform ?? undefined)
+      : undefined;
+  if (platform === "web") return null;
   useRealtimeSync();
+  return null;
+}
+
+function AiTranslateFanBridge() {
+  // the fullscreen player's fan-layer pill toggles the app's own AI
+  // translate store — see features/lyrics/aiTranslate/fanBridge.ts
+  useEffect(() => installAiTranslateFanBridge(), []);
   return null;
 }
 
@@ -114,6 +131,7 @@ export default function App() {
         <DiscordSync />
         <LastfmSync />
         <AiTranslatePrefetch />
+        <AiTranslateFanBridge />
         <AppleEmojiProvider>
           <I18nProvider>
             <ToastProvider>

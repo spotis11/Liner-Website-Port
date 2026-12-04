@@ -32,6 +32,8 @@ interface ServiceSession {
 
 let cached: ServiceSession | null = null;
 let loginInFlight: Promise<string | null> | null = null;
+/** epoch ms of the last FAILED login — negative cache (1 min back-off) */
+let failedLoginAt = 0;
 
 /** True when the relay has service credentials configured. */
 export function isLinerServiceConfigured(): boolean {
@@ -99,20 +101,29 @@ async function loginUpstream(
 export async function getServiceLinerAccessToken(): Promise<string | null> {
   if (!isLinerServiceConfigured()) return null;
   if (cached && Date.now() < cached.expiresAt) return cached.accessToken;
+  // negative cache: a FAILED login (wrong password, upstream hiccup) must
+  // not turn every lyrics request into another login attempt — back off for
+  // a minute before trying again
+  if (failedLoginAt && Date.now() - failedLoginAt < 60_000) return null;
   if (!loginInFlight) {
     loginInFlight = (async () => {
       try {
         const email = process.env.LINER_SERVICE_EMAIL!.trim();
         const pass = process.env.LINER_SERVICE_PASS!;
         const session = await loginUpstream(email, pass);
-        if (!session) return null;
+        if (!session) {
+          failedLoginAt = Date.now();
+          return null;
+        }
         cached = session;
+        failedLoginAt = 0;
         return session.accessToken;
       } catch {
         // a failed/flaky upstream login must never throw into a request —
         // callers treat null as "no service identity available" and every
         // home-surface route degrades to its empty-state fallback instead
         // of erroring the browser
+        failedLoginAt = Date.now();
         return null;
       }
     })();
