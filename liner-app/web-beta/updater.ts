@@ -560,12 +560,14 @@ async function runOptimize(man: Manifest, status: HTMLElement): Promise<void> {
 function renderWhatsNew(release: Release | null, version: string): void {
   const { card } = openSurface({ logoGlow: true });
   card.append(
+    // the owner asked the welcome screen to SAY the update succeeded, with
+    // the version and the release notes right on it
     el("div", { class: "lu-cardhead" },
-      el("h2", { textContent: "Software version" }),
+      el("h2", { textContent: "Update successful" }),
       el("span", { class: "lu-badge live", textContent: "Installed" })),
-    el("p", { class: "lu-verline", textContent: `v${version}${release?.date ? ` · ${release.date}` : ""}` }),
+    el("p", { class: "lu-verline", textContent: `v${version}${release?.date ? ` · ${release.date}` : ""} — the update was applied, you are running the new version` }),
     el("div", { class: "lu-divider" }),
-    el("div", { class: "lu-abouthead" }, el("span", { textContent: "About this update" })),
+    el("div", { class: "lu-abouthead" }, el("span", { textContent: "What's new" })),
     entriesFor(release),
     el("p", { class: "lu-music", textContent: "Ready to listen some music?" }),
   );

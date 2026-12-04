@@ -77,9 +77,31 @@ async function main() {
   console.log(`A. upstream lyrics for ${id}:`, res.status, res.headers.get("content-type"));
   const text = await res.text();
   summarize("A", text);
-  // first provider event only — enough to see who matched, no lyric dump
-  const head = text.split("\n\n")[0] ?? "";
-  console.log("   first event head:", head.slice(0, 220).replace(/\n/g, " "));
+  // full body — small SSE, enough to see every provider event, no lyric dump
+  console.log("   full body:", text.replace(/\n/g, " | ").slice(0, 1200));
+
+  // B) upstream catalog search — the song may exist under a DIFFERENT
+  //    YouTube id than the one the port plays
+  for (const q of ["chei sudahlah", "sudahlah angga", "angga dermawan"]) {
+    const b = await signedGet(`/v1/catalog/search?q=${encodeURIComponent(q)}&limit=10`, token);
+    console.log(`B. catalog search "${q}":`, b.status);
+    if (b.status !== 200) {
+      console.log("   body:", (await b.text()).slice(0, 150));
+      continue;
+    }
+    const search = (await b.json()) as { tracks?: Array<Record<string, unknown>> };
+    const tracks = search.tracks ?? [];
+    for (const t of tracks.slice(0, 6)) {
+      console.log("   hit:", t.id, "|", t.title, "|", JSON.stringify(t.artists ?? t.artist ?? "").slice(0, 60));
+    }
+    // C) lyrics for the best title match, if any
+    const hit = tracks.find((t) => String(t.title ?? "").toLowerCase().includes("sudahlah"));
+    if (hit) {
+      const c = await signedGet(`/v1/tracks/${encodeURIComponent(String(hit.id))}/lyrics?title=${encodeURIComponent(String(hit.title))}`, token);
+      const cText = await c.text();
+      summarize(`C(${String(hit.id)})`, cText);
+    }
+  }
 }
 
 main().catch((e) => {
