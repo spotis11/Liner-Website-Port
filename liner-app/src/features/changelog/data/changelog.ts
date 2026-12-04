@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.5",
+    date: "2026-12-05",
+    title: "Updates that get out of your way",
+    entries: [
+      {
+        type: "added",
+        text: "The update screen can be minimized into a small floating bubble — press the new “–” button and keep listening while the update downloads in the background. The bubble mirrors the live progress, turns green when everything is ready, and stays in the corner until you actually refresh.",
+      },
+      {
+        type: "fixed",
+        text: "The fine print is honest now: “you can keep using this window” no longer means the update card holds the whole page hostage — minimizing it hands the window back while the download and the optimizing steps keep running, and one tap on the bubble brings the card back.",
+      },
+    ],
+  },
+  {
     version: "2.3.4",
     date: "2026-12-04",
     title: "The update flow goes ColorOS, the PWA is back",

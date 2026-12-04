@@ -72,6 +72,15 @@ let dismissedVersion = ""; // version the user deferred this session
 let running = false;
 let changelogData: Release[] | null = null;
 
+// minimized state: the update screen collapses into a small floating bubble
+// (bottom-right) so the user can keep listening while the update downloads.
+// The bubble mirrors the live progress and STAYS until the user refreshes —
+// even in the ready phase it keeps the update present in the corner.
+let minimized = false;
+let bubble: HTMLButtonElement | null = null;
+let bubbleDot: HTMLElement | null = null;
+let bubbleText: HTMLElement | null = null;
+
 // The removed Appearance toggle left a dead persisted key behind — sweep it.
 try {
   localStorage.removeItem("liner_boot_splash_v1");
@@ -216,12 +225,30 @@ const CSS = `
 .lu-skip { all:unset; cursor:pointer; font-size:12px; font-weight:600; color:rgba(255,255,255,.55);
   padding:6px 10px; border-radius:8px; animation:lu-fade .5s ease-out .2s both; }
 .lu-skip:hover { color:#fff; background:rgba(255,255,255,.08); }
+.lu-min { all:unset; cursor:pointer; flex-shrink:0; width:26px; height:26px; display:flex;
+  align-items:center; justify-content:center; border-radius:999px; background:rgba(255,255,255,.1);
+  color:#fff; font-size:14px; font-weight:700; line-height:1; transition:background .12s ease, transform .12s ease; }
+.lu-min:hover { background:rgba(255,255,255,.2); }
+.lu-min:active { transform:scale(.92); }
+.lu-bubble { all:unset; position:fixed; right:18px; bottom:18px; z-index:2147483599; cursor:pointer;
+  display:flex; align-items:center; gap:9px; max-width:78vw; box-sizing:border-box; padding:10px 16px;
+  border-radius:999px; background:rgba(16,14,28,.74); border:1px solid rgba(255,255,255,.16);
+  backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  box-shadow:0 16px 44px rgba(0,0,0,.5); color:#fff; font-family:Montserrat,Inter,system-ui,sans-serif;
+  font-size:12.5px; font-weight:700; animation:lu-rise .35s cubic-bezier(.2,.8,.2,1) both; }
+.lu-bubble:hover { filter:brightness(1.14); }
+.lu-bubble:active { transform:scale(.97); }
+.lu-bdot { flex-shrink:0; width:8px; height:8px; border-radius:999px; background:#3ec6ff;
+  box-shadow:0 0 10px rgba(62,198,255,.9); }
+.lu-bdot.ready { background:#40c878; box-shadow:0 0 10px rgba(64,200,120,.9); }
+.lu-bdot.bad { background:#ff8a80; box-shadow:0 0 10px rgba(255,138,128,.9); }
+.lu-btext { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
 @keyframes lu-dot { 0%,100% { opacity:.15; } 40% { opacity:1; } }
 @keyframes lu-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes lu-rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
 @keyframes lu-logo { from { opacity:0; transform:scale(.94); } to { opacity:1; transform:scale(1); } }
 @media (prefers-reduced-motion: reduce) {
-  #liner-upd, .lu-hero svg, .lu-card, .lu-cta, .lu-skip, .lu-log, .lu-status { animation:none; }
+  #liner-upd, .lu-hero svg, .lu-card, .lu-cta, .lu-skip, .lu-log, .lu-status, .lu-bubble { animation:none; }
   .lu-ring i { animation:none; opacity:.6; }
 }
 `;
@@ -293,6 +320,60 @@ function logLine(log: HTMLElement, cls: string, text: string): void {
 
 type Phase = "available" | "downloading" | "optimizing" | "ready" | "error";
 
+// --- minimize to bubble -----------------------------------------------------
+// The update card used to hold the whole page while it worked; the fine print
+// even promised "you can keep using this window". The – button now keeps that
+// promise: the card collapses into a small glass bubble in the bottom-right
+// corner that mirrors progress live, and in the ready phase it keeps the
+// finished update present until the user actually refreshes.
+
+function ensureBubble(): HTMLButtonElement {
+  if (bubble) return bubble;
+  bubble = el("button", {
+    class: "lu-bubble",
+    "aria-live": "polite",
+    "aria-label": "Liner update — tap to reopen the update screen",
+  });
+  bubbleDot = el("span", { class: "lu-bdot" });
+  bubbleText = el("span", { class: "lu-btext" });
+  bubble.append(bubbleDot, bubbleText);
+  bubble.addEventListener("click", () => {
+    minimized = false;
+    bubble?.remove();
+    bubble = null;
+    bubbleDot = null;
+    bubbleText = null;
+    if (root) root.style.display = "";
+  });
+  document.body.append(bubble);
+  return bubble;
+}
+
+function setBubble(text: string, dot: "" | "ready" | "bad" = ""): void {
+  if (!minimized) return;
+  ensureBubble();
+  if (bubbleText) bubbleText.textContent = text;
+  if (bubbleDot) bubbleDot.className = `lu-bdot${dot ? ` ${dot}` : ""}`;
+}
+
+function minimize(): void {
+  if (!root) return;
+  minimized = true;
+  root.style.display = "none";
+  ensureBubble();
+}
+
+/** The – button that collapses the current card into the corner bubble. */
+function minBtn(): HTMLButtonElement {
+  const b = el("button", {
+    class: "lu-min",
+    "aria-label": "Minimize the update screen and keep listening",
+    textContent: "–",
+  });
+  b.addEventListener("click", minimize);
+  return b;
+}
+
 function render(man: Manifest, phase: Phase, notes?: { total: Release | null }): void {
   const version = norm(man.version);
   const { card } = openSurface();
@@ -302,7 +383,8 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
   if (phase === "available" || phase === "error") {
     const head = el("div", { class: "lu-cardhead" },
       el("h2", { textContent: "Software version" }),
-      el("span", { class: "lu-badge", textContent: phase === "error" ? "Retrying" : "Update available" }));
+      el("span", { class: "lu-badge", textContent: phase === "error" ? "Retrying" : "Update available" }),
+      minBtn());
     card.append(head,
       el("p", { class: "lu-verline", textContent: `v${version} · ${totalBytes > 0 ? fmtBytes(totalBytes) : "update"}${man.generatedAt ? ` · ${new Date(man.generatedAt).toLocaleDateString()}` : ""}` }),
       el("div", { class: "lu-divider" }));
@@ -323,6 +405,10 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
       closeSplash();
     });
     root!.append(btn, skip);
+    setBubble(
+      phase === "error" ? "Update failed — tap to retry" : `Update available · v${version}`,
+      phase === "error" ? "bad" : "",
+    );
     return;
   }
 
@@ -330,8 +416,9 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
     card.append(
       el("div", { class: "lu-cardhead" },
         el("h2", { textContent: "Downloading update" }),
-        el("span", { class: "lu-badge", textContent: `v${version}` })),
-      el("p", { class: "lu-verline", textContent: "you can keep using this window — the page will not refresh by itself" }),
+        el("span", { class: "lu-badge", textContent: `v${version}` }),
+        minBtn()),
+      el("p", { class: "lu-verline", textContent: "you can keep using this window — minimize the card and keep listening while it downloads" }),
     );
     const head = el("div", { class: "lu-barhead" });
     const pct = el("span", { textContent: "0%" });
@@ -343,6 +430,7 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
     const log = el("div", { class: "lu-log", "aria-live": "polite" });
     card.append(log);
     void runUpdate(man, notes, { pct, bytes, fill: card.querySelector(".lu-fill") as HTMLElement, log });
+    setBubble("Downloading update… 0%");
     return;
   }
 
@@ -350,7 +438,8 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
     card.append(
       el("div", { class: "lu-cardhead" },
         el("h2", { textContent: "Update finished" }),
-        el("span", { class: "lu-badge live", textContent: `v${version}` })),
+        el("span", { class: "lu-badge live", textContent: `v${version}` }),
+        minBtn()),
       el("p", { class: "lu-verline", textContent: "please let us prepare everything and optimize for a better experience" }),
       el("div", { class: "lu-divider" }),
       ring(),
@@ -364,7 +453,8 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
   card.append(
     el("div", { class: "lu-cardhead" },
       el("h2", { textContent: "Everything is ready" }),
-      el("span", { class: "lu-badge live", textContent: `v${version}` })),
+      el("span", { class: "lu-badge live", textContent: `v${version}` }),
+      minBtn()),
     el("p", { class: "lu-verline", textContent: "Update finished — please refresh the page to start the new version." }),
     el("div", { class: "lu-divider" }),
     el("p", { class: "lu-music", textContent: `v${version} is installed and waiting. Refresh whenever you like — your music keeps playing until then.` }),
@@ -375,12 +465,18 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
     location.reload();
   });
   root!.append(btn);
+  setBubble("Update ready — tap to refresh", "ready");
 }
 
 function closeSplash(): void {
   root?.remove();
   root = null;
   shownForVersion = "";
+  minimized = false;
+  bubble?.remove();
+  bubble = null;
+  bubbleDot = null;
+  bubbleText = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -419,9 +515,11 @@ async function runUpdate(man: Manifest, notes: { total: Release | null } | undef
 
     const setProgress = (): void => {
       const ratio = totalsKnown ? received / Math.max(1, totalBytes) : done / assets.length;
-      if (p?.fill) p.fill.style.width = `${Math.min(100, Math.round(ratio * 100))}%`;
-      if (p?.pct) p.pct.textContent = `${Math.min(100, Math.round(ratio * 100))}%`;
+      const pctStr = `${Math.min(100, Math.round(ratio * 100))}%`;
+      if (p?.fill) p.fill.style.width = pctStr;
+      if (p?.pct) p.pct.textContent = pctStr;
       if (p?.bytes && totalsKnown) p.bytes.textContent = `${fmtBytes(received)} / ${fmtBytes(totalBytes)}`;
+      if (minimized) setBubble(`Downloading update… ${pctStr}`);
     };
 
     const one = async (asset: { path: string; bytes: number }): Promise<void> => {
@@ -522,6 +620,7 @@ async function runOptimize(man: Manifest, status: HTMLElement): Promise<void> {
         await cache.put(item.path, res);
         applied += 1;
         status.textContent = `Optimizing… ${applied}/${list.length}`;
+        if (minimized) setBubble(status.textContent);
       }
       // the new shell document itself — served network-first anyway, but a
       // warm copy makes the post-refresh boot instant (and offline-ready)
@@ -542,11 +641,13 @@ async function runOptimize(man: Manifest, status: HTMLElement): Promise<void> {
       localStorage.setItem(APPLIED_KEY, JSON.stringify({ version, at: Date.now() }));
     } catch { /* private mode — the setup screen just never shows */ }
     status.textContent = "Everything is ready.";
+    if (minimized) setBubble("Preparing the update…", "ready");
     await new Promise((r) => setTimeout(r, 700));
     running = false;
     render(man, "ready");
   } catch {
     status.textContent = "Preparing failed — the refresh will still fetch the new version.";
+    if (minimized) setBubble("Update ready — tap to refresh", "ready");
     running = false;
     await new Promise((r) => setTimeout(r, 1200));
     render(man, "ready");
