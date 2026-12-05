@@ -196,9 +196,11 @@ const CSS = `
 .lu-tag { flex-shrink:0; font-size:9.5px; font-weight:800; letter-spacing:.05em; text-transform:uppercase;
   border-radius:6px; padding:2px 7px; margin-top:1px; }
 /* the type suffix is prefixed with lu- ON PURPOSE: the raw type is a class
- * name too (“fixed”), and the app's Tailwind stylesheet owns `.fixed`
+ * name too ("fixed"), and the app's Tailwind stylesheet owns ".fixed"
  * (position:fixed) — once the app had booted, every What's new tag was
- * lifted out of flow ON TOP of its text. The lu- prefix is collision-free. */
+ * lifted out of flow ON TOP of its text. The lu- prefix is collision-free.
+ * NOTE: no backticks in this comment — it lives inside the CSS template
+ * literal, and a raw backtick here silently truncates the whole stylesheet. */
 .lu-tag.lu-added { background:rgba(63,174,90,.22); color:#7fe39c; }
 .lu-tag.lu-fixed { background:rgba(74,144,226,.22); color:#8ab6f2; }
 .lu-tag.lu-changed, .lu-tag.lu-removed { background:rgba(224,140,63,.22); color:#eeb27a; }
