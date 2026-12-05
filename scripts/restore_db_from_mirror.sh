@@ -41,6 +41,25 @@ done
 
 grep -oE "restored [0-9]+[^,]*" "$WORK/boot.log" | head -3 || true
 
+# /api/health can answer BEFORE the async DDL + mirror-restore finishes —
+# killing the server at that moment leaves a half-migrated db (5 tables, no
+# Account/Session/User). Wait for the restore line, or until the Account
+# table actually exists, before touching the file.
+for i in $(seq 1 40); do
+  if grep -qE "restored [0-9]+" "$WORK/boot.log" 2>/dev/null; then break; fi
+  if python3 - "$WORK/custom.db" <<'PYEOF'
+import sqlite3, sys
+try:
+    con = sqlite3.connect(sys.argv[1])
+    n = con.execute("SELECT COUNT(*) FROM account").fetchone()[0]
+    sys.exit(0 if n > 0 else 1)
+except Exception:
+    sys.exit(1)
+PYEOF
+  then break; fi
+  sleep 1
+done
+
 python3 - "$WORK/custom.db" <<'PYEOF'
 import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
@@ -51,6 +70,23 @@ for t in ("account", "session", "accountPlaylist", "playlistTrack", "systemKey")
     except Exception as e:
         print(f"{t}: ERR {e}")
 PYEOF
+
+# hard gate: never hand back a db without the accounts — deploying it would
+# wipe every login (the mirror carried 6 accounts; anything less is failure)
+ACCT=$(python3 - "$WORK/custom.db" <<'PYEOF'
+import sqlite3, sys
+try:
+    con = sqlite3.connect(sys.argv[1])
+    print(con.execute("SELECT COUNT(*) FROM account").fetchone()[0])
+except Exception:
+    print(0)
+PYEOF
+)
+if [ "${ACCT:-0}" -lt 1 ]; then
+  echo "FATAL: restore produced no accounts — keeping the previous db/custom.db untouched" >&2
+  tail -30 "$WORK/boot.log" >&2
+  exit 1
+fi
 
 kill $PID 2>/dev/null || true
 wait $PID 2>/dev/null || true
