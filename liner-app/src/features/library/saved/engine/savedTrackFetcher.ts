@@ -133,7 +133,9 @@ export async function saveTrackToDevice(
   signal: AbortSignal,
 ): Promise<{ record: SavedTrackRecord; source: SavedAudioSource } | null> {
   const bridge = window.linerElectron;
-  if (!bridge) return null;
+  // a bridge without the writer (the web shim) can never persist: give up
+  // quietly instead of throwing "savedTracksSave is not a function" per track
+  if (!bridge || typeof bridge.savedTracksSave !== "function") return null;
   const fetched =
     (await fromAudioCache(track.id)) ?? (await fromNetwork(track, signal));
   const [cover, lyrics] = await Promise.all([
@@ -160,7 +162,7 @@ export async function saveLyricsToDevice(
   record: SavedTrackRecord,
 ): Promise<SavedLyricsState | "later"> {
   const bridge = window.linerElectron;
-  if (!bridge) return "later";
+  if (!bridge || typeof bridge.savedTracksSetLyrics !== "function") return "later";
   const found = await findLyrics({
     id: record.trackId,
     title: record.title,

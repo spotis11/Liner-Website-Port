@@ -195,10 +195,14 @@ const CSS = `
 .lu-entry { display:flex; gap:8px; align-items:baseline; margin:0 0 8px; font-size:12.5px; line-height:1.5; color:rgba(255,255,255,.82); }
 .lu-tag { flex-shrink:0; font-size:9.5px; font-weight:800; letter-spacing:.05em; text-transform:uppercase;
   border-radius:6px; padding:2px 7px; margin-top:1px; }
-.lu-tag.added { background:rgba(63,174,90,.22); color:#7fe39c; }
-.lu-tag.fixed { background:rgba(74,144,226,.22); color:#8ab6f2; }
-.lu-tag.changed, .lu-tag.removed { background:rgba(224,140,63,.22); color:#eeb27a; }
-.lu-tag.info { background:rgba(255,255,255,.12); color:rgba(255,255,255,.8); }
+/* the type suffix is prefixed with lu- ON PURPOSE: the raw type is a class
+ * name too (“fixed”), and the app's Tailwind stylesheet owns `.fixed`
+ * (position:fixed) — once the app had booted, every What's new tag was
+ * lifted out of flow ON TOP of its text. The lu- prefix is collision-free. */
+.lu-tag.lu-added { background:rgba(63,174,90,.22); color:#7fe39c; }
+.lu-tag.lu-fixed { background:rgba(74,144,226,.22); color:#8ab6f2; }
+.lu-tag.lu-changed, .lu-tag.lu-removed { background:rgba(224,140,63,.22); color:#eeb27a; }
+.lu-tag.lu-info { background:rgba(255,255,255,.12); color:rgba(255,255,255,.8); }
 .lu-music { margin:14px 0 2px; font-size:13px; font-weight:600; color:rgba(255,255,255,.85); }
 .lu-barwrap { width:100%; margin-top:16px; }
 .lu-barhead { display:flex; justify-content:space-between; font-size:12px;
@@ -302,7 +306,7 @@ function entriesFor(release: Release | null): HTMLElement {
     const type = (e.type ?? "info").toLowerCase();
     box.append(
       el("div", { class: "lu-entry" },
-        el("span", { class: `lu-tag ${type}`, textContent: type }),
+        el("span", { class: `lu-tag lu-${type}`, textContent: type }),
         el("span", { textContent: e.text ?? "" })),
     );
   }

@@ -1272,6 +1272,12 @@ const webBridge: Record<string, unknown> = {
   savedTracksRemoveAll: noopAsync,
   savedTracksOpenFolder: noopAsync,
   savedTracksGetLyrics: () => Promise.resolve(null),
+  // the device-save writer and its lyrics writer are desktop-only (no
+  // filesystem on the web): answer null/later so saveTrackToDevice gives the
+  // track up SILENTLY instead of throwing "savedTracksSave is not a
+  // function" and logging it for every liked track, five retries each
+  savedTracksSave: () => Promise.resolve(null),
+  savedTracksSetLyrics: () => Promise.resolve("later"),
 
   // diagnostics — the renderer falls back to browser-side probes
   diagnoseNetwork: undefined,

@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.3.6",
+    date: "2026-12-05",
+    title: "The little things, cleaned up",
+    entries: [
+      {
+        type: "fixed",
+        text: "The What's new list no longer writes its labels on top of the text — in the update card and on the welcome screen the FIXED/ADDED tags used to sit right on the first line of their note once the app had loaded (the tag's own class name collided with a stylesheet utility that means position:fixed); the tags now keep to their own column.",
+      },
+      {
+        type: "fixed",
+        text: "The console is quieter: the background device-save downloader no longer throws “savedTracksSave is not a function” for every liked track on the website — the web bridge answers the desktop-only save calls with a graceful no-op, so the sync quietly stands down instead of erroring and retrying five times per track.",
+      },
+    ],
+  },
+  {
     version: "2.3.5",
     date: "2026-12-05",
     title: "Updates that get out of your way",
