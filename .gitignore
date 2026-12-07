@@ -136,3 +136,6 @@ scripts/.alfredo_bot_svc_id
 # running.sh deploy state files
 scripts/.last_web_deploy_id
 scripts/.liner_web_svc_id
+
+# ZCode Sites stage (site-deploy skill)
+.zcode-site/
