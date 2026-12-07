@@ -3,6 +3,9 @@
   "version": "2.2.0",
   "type": "module",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "description": "Liner Music Player",
   "author": {
     "name": "hkamori",

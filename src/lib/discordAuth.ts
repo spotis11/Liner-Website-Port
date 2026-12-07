@@ -240,6 +240,8 @@ interface DiscordUserResponse {
   email?: string | null;
   avatar?: string | null;
   verified?: boolean;
+  /** present when Discord rejects the bearer on /users/@me */
+  error_description?: string;
 }
 
 export async function fetchDiscordProfile(

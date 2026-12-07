@@ -343,6 +343,81 @@ async function forwardAnonymous(
 }
 
 /**
+ * Website-mode forward for the surfaces the upstream serves ONLY to signed-in
+ * Liner accounts: edge/key, me/radio/*, tracks/:id/playback, upstream profile
+ * views. Website tokens (at_) mean nothing upstream, so the relay makes the
+ * call ITSELF — server-side signature over the upstream path + its own Liner
+ * service identity (LINER_SERVICE_* — see linerUpstreamService). Verified live
+ * 2026-12-07 with the service account: login 200, GET /v1/edge/key 200,
+ * GET /v1/me/radio/:id?k=19 200 (station items), POST /v1/tracks/:id/playback
+ * 200 (R2 signed stream url). One re-mint retry when the cached bearer went
+ * stale; without a configured identity the old anonymous forward (and its
+ * upstream 401 / Cloudflare-challenge 503) remains the degraded answer.
+ */
+async function forwardWithService(
+  req: NextRequest,
+  path: string,
+  bodyBytes: ArrayBuffer | null,
+): Promise<Response> {
+  let token = await getServiceLinerAccessToken();
+  if (!token) return forwardAnonymous(req, path, bodyBytes);
+  const attempt = async (bearer: string): Promise<Response> => {
+    const headers = upstreamHeaders(req);
+    const bodyText = bodyBytes && bodyBytes.byteLength > 0
+      ? new TextDecoder().decode(bodyBytes)
+      : null;
+    const signature = signUpstreamRequest(req.method, path, bodyText);
+    headers.set("x-liner-signature", signature["x-liner-signature"]);
+    headers.set("x-liner-timestamp", signature["x-liner-timestamp"]);
+    headers.set("x-liner-nonce", signature["x-liner-nonce"]);
+    headers.set("authorization", `Bearer ${bearer}`);
+    if (!headers.has("x-client-version")) headers.set("x-client-version", "1.0.4-desktop");
+    if (!headers.has("x-platform")) headers.set("x-platform", "web");
+    return fetch(`${UPSTREAM}${path}`, {
+      method: req.method,
+      headers,
+      body: bodyBytes && bodyBytes.byteLength > 0 ? bodyBytes : undefined,
+      signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
+      redirect: "manual",
+    });
+  };
+  try {
+    let upstream = await attempt(token);
+    if (upstream.status === 401 || upstream.status === 403) {
+      // cached service bearer expired upstream-side — re-mint once and retry
+      const fresh = await refreshServiceLinerToken();
+      if (fresh && fresh !== token) {
+        token = fresh;
+        upstream = await attempt(token);
+      }
+    }
+    const body = await upstream.arrayBuffer();
+    const contentType = upstream.headers.get("content-type");
+    if (contentType?.includes("text/html")) {
+      return NextResponse.json(
+        { error: "Upstream unavailable.", code: "UPSTREAM_BLOCKED" },
+        { status: upstream.status === 403 ? 503 : upstream.status },
+      );
+    }
+    const res = new NextResponse(body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+    });
+    if (contentType) res.headers.set("content-type", contentType);
+    for (const name of ["date", "x-request-id", "retry-after"] as const) {
+      const value = upstream.headers.get(name);
+      if (value) res.headers.set(name, value);
+    }
+    return res;
+  } catch {
+    return NextResponse.json(
+      { error: "Upstream unreachable.", code: "UPSTREAM_UNREACHABLE" },
+      { status: 503 },
+    );
+  }
+}
+
+/**
  * One authed GET to the upstream catalog — 200-or-null, HTML-guarded, same
  * contract as forwardAnonymous but with caller-owned headers (bearer set by
  * the caller: a real upstream session token or the relay's service identity).
@@ -411,7 +486,7 @@ async function forwardHomeCatalog(
   pathWithSearch: string,
   bodyBytes: ArrayBuffer | null,
   fallback: () => NextResponse,
-): Promise<NextResponse> {
+): Promise<Response> {
   try {
     const bearer =
       req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
@@ -1096,7 +1171,11 @@ async function websiteDispatch(
       /* fall through — the backend answers 400 on an unreadable body */
     }
     return websitePasswordPOST(
-      websiteRequest(req, "/api/auth/password", Buffer.from(translated)),
+      websiteRequest(
+        req,
+        "/api/auth/password",
+        new TextEncoder().encode(translated).buffer as ArrayBuffer,
+      ),
     );
   }
   if (route === "me/username" && method === "PUT") {
@@ -1134,7 +1213,16 @@ async function websiteDispatch(
   }
   const profileViewMatch = route.match(/^profiles\/([^/]+)$/);
   if (profileViewMatch && method === "GET") {
-    return websiteProfileView(req, decodeURIComponent(profileViewMatch[1]));
+    const key = decodeURIComponent(profileViewMatch[1]);
+    const local = await websiteProfileView(req, key);
+    if (local) return local;
+    // not a website account (username or id) — an upstream Liner profile view
+    // (uuid): answered under the service identity (verified live 2026-12-07)
+    return forwardWithService(
+      req,
+      `/v1/profiles/${encodeURIComponent(key)}${search}`,
+      bodyBytes,
+    );
   }
   if (route === "profile-modules" && method === "GET") {
     // every official module type, all "needs setup" — the local profile
@@ -1154,6 +1242,23 @@ async function websiteDispatch(
     });
   }
 
+  // ---- upstream-only surfaces, intercepted with the service identity ------
+  // Guest/Discord website sessions were locked out of these: their at_ tokens
+  // mean nothing upstream, the anonymous forward got 401 (or a Cloudflare
+  // challenge → 503 UPSTREAM_BLOCKED). The relay now signs the call itself and
+  // rides its own Liner account (forwardWithService — verified live 2026-12-07).
+  if (route === "edge/key") {
+    return forwardWithService(req, `/v1/${route}${search}`, bodyBytes);
+  }
+  if (route.startsWith("me/radio/")) {
+    // station start (GET /v1/me/radio/:id?k=N) and the fallback recorder
+    return forwardWithService(req, `/v1/${route}${search}`, bodyBytes);
+  }
+  if (/^tracks\/[^/]+\/playback$/.test(route)) {
+    // the stream resolver — answers with the signed R2/CDN url the player needs
+    return forwardWithService(req, `/v1/${route}${search}`, bodyBytes);
+  }
+
   // anonymous catalog/social fallbacks (website tokens stay local)
   return forwardAnonymous(req, `/v1/${route}${search}`, bodyBytes);
 }
@@ -1165,33 +1270,43 @@ interface LikedSnapshot {
   likedAt: Date;
 }
 
+/** Columns websiteProfileView reads — shared by the username and id lookups. */
+const PROFILE_VIEW_SELECT = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatarUrl: true,
+  bio: true,
+  isPublic: true,
+} as const;
+
 /**
- * GET /v1/profiles/:username — the official profile page. Local accounts are
- * answered straight from the database; unknown usernames 404 exactly like
- * the upstream api would.
+ * GET /v1/profiles/:key — the official profile page, addressed by username OR
+ * account id. Local accounts are answered straight from the database; null
+ * when no website account matches (the caller falls through to the upstream
+ * profile view under the service identity).
  */
 async function websiteProfileView(
   req: NextRequest,
-  username: string,
-): Promise<NextResponse> {
+  key: string,
+): Promise<NextResponse | null> {
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const identity = await verifyAccessToken(bearer).catch(() => null);
-  const account = await db.account.findUnique({
-    where: { username },
-    select: {
-      id: true,
-      username: true,
-      displayName: true,
-      avatarUrl: true,
-      bio: true,
-      isPublic: true,
-    },
-  });
+  // the SPA addresses profiles by username AND by account id (the owner view
+  // after login asks /v1/profiles/<own id>) — try both before giving up
+  const account =
+    (await db.account.findUnique({
+      where: { username: key },
+      select: PROFILE_VIEW_SELECT,
+    })) ??
+    (key.startsWith("cm") || key.length >= 20
+      ? await db.account.findUnique({
+          where: { id: key },
+          select: PROFILE_VIEW_SELECT,
+        })
+      : null);
   if (!account) {
-    return NextResponse.json(
-      { error: "Profile not found.", code: "PROFILE_NOT_FOUND" },
-      { status: 404 },
-    );
+    return null;
   }
   if (account.isPublic === false && account.id !== identity?.accountId) {
     return NextResponse.json(

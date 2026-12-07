@@ -9,7 +9,6 @@ import {
   EyeCloseLine,
   ArrowLeftLine,
   MailSendLine,
-  WarningFill,
 } from "@mingcute/react";
 import WindowControls from "@/features/navigation/ui/WindowControls";
 import LoginBrandPanel from "./LoginBrandPanel";
@@ -29,9 +28,6 @@ const USERNAME_RE = /^[a-z0-9_]{3,30}$/;
 export default function LoginPage() {
   const navigate = useNavigate();
   const { isEdgeToEdge } = useWindowState();
-  // the web port has no sign-up of its own — the register form is replaced
-  // with a pointer to tryliner.fun (the desktop app keeps the real form)
-  const isWebPort = typeof window !== "undefined" && !window.linerElectron;
   const login = useAuthStore((state) => state.login);
   const register = useAuthStore((state) => state.register);
   const { t } = useTranslation();
@@ -301,30 +297,6 @@ export default function LoginPage() {
                   onSignedIn={() => navigate("/", { replace: true })}
                 />
               ) : null}
-              {isWebPort && mode === "register" ? (
-                <div className="flex items-start gap-[12px] rounded-item border border-amber-500/25 bg-amber-500/[0.08] px-[14px] py-[12px]">
-                  <WarningFill
-                    size={18}
-                    className="mt-[2px] shrink-0 text-amber-500"
-                  />
-                  <div className="flex min-w-0 flex-col gap-[6px]">
-                    <span className="text-body font-[600] text-text-primary">
-                      {t("login.web_signup_title")}
-                    </span>
-                    <span className="text-[13px] leading-[1.5] text-text-secondary">
-                      {t("login.web_signup_body")}
-                    </span>
-                    <a
-                      href="https://tryliner.fun"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-fit cursor-pointer rounded-xs text-[13px] font-[600] text-accent-primary underline underline-offset-2 hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-text-primary"
-                    >
-                      {t("login.web_signup_cta")}
-                    </a>
-                  </div>
-                </div>
-              ) : (
               <form noValidate onSubmit={submit} className="flex flex-col">
                 <AnimatePresence initial={false}>
                   {mode !== "register" || registerStep === 1 ? (
@@ -801,7 +773,6 @@ export default function LoginPage() {
                   )}
                 </AnimatePresence>
               </form>
-              )}
               {mode === "login" ? (
                 <p className="mt-[12px] mb-0 text-center text-caption text-text-tertiary">
                   <button

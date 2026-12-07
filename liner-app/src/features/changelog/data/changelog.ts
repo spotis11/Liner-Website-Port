@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.4.0",
+    date: "2026-12-07",
+    title: "Sign up for real — and Google joins",
+    entries: [
+      {
+        type: "added",
+        text: "Google joins the sign-in screen — three ways in now: Discord, Google and Guest. Google runs on the official Liner sign-in flow: when your Liner account already has Google linked it signs you straight in; the first time it offers to connect the right account or create a new one with your email.",
+      },
+      {
+        type: "added",
+        text: "Creating an account on the website works again — the “You can’t create an account here” wall is gone and the real sign-up form (email, password, confirm) is back, registering your account for good.",
+      },
+      {
+        type: "fixed",
+        text: "Radio stations, track playback and the session edge key answer again for website accounts: the relay now signs these upstream calls with its own Liner service identity, so guest and Discord listeners get stations and streams instead of endless 503s — and streams come from the fast CDN path that browsers can actually play.",
+      },
+    ],
+  },
+  {
     version: "2.3.6",
     date: "2026-12-05",
     title: "The little things, cleaned up",

@@ -461,6 +461,7 @@
       },
       "continue_with": "Continue with {provider}",
       "discord": "Discord",
+      "google": "Google",
       "guest": "Guest"
     },
     "link": {

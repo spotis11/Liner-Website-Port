@@ -122,7 +122,13 @@ export async function GET(req: NextRequest) {
       ) ?? null;
 
     // ---- recent songs: upstream Liner history first, then this website's ----
-    let upstreamSongs: Awaited<ReturnType<typeof upstreamHistoryToSong>>[] = [];
+    // upstreamHistoryToSong returns null for rows it cannot map — narrow with
+    // an explicit predicate (a self-referential `song is NonNullable<
+    // typeof song>` guard does NOT narrow)
+    type UpstreamSong = NonNullable<
+      Awaited<ReturnType<typeof upstreamHistoryToSong>>
+    >;
+    let upstreamSongs: UpstreamSong[] = [];
     if (upstream) {
       const historyId = upstream.username || upstream.id;
       if (historyId) {
@@ -133,9 +139,7 @@ export async function GET(req: NextRequest) {
         ).catch(() => null);
         upstreamSongs = (items ?? [])
           .map(upstreamHistoryToSong)
-          .filter(
-            (song): song is NonNullable<typeof song> => song !== null,
-          );
+          .filter((song): song is UpstreamSong => song !== null);
       }
     }
 

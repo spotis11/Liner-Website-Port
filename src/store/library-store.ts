@@ -66,15 +66,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       jsonFetch<{ playlists: unknown[] }>("/api/playlists"),
       jsonFetch<{ history: AppTrack[] }>("/api/history"),
     ])
+    // the /api/playlists payload is typed unknown[] on purpose — the API layer
+    // returns a union of shapes; narrow to the playlist rows this store needs
+    type PlaylistRow = {
+      id: string
+      name: string
+      updatedAt: string
+      tracks?: { artwork: string | null }[]
+    }
     set({
       likes: likesRes?.likes ?? [],
-      playlists: (playlistsRes?.playlists ?? []).map(
-        (p: {
-          id: string
-          name: string
-          updatedAt: string
-          tracks?: { artwork: string | null }[]
-        }) => ({
+      playlists: ((playlistsRes?.playlists ?? []) as PlaylistRow[]).map(
+        (p) => ({
           id: p.id,
           name: p.name,
           trackCount: p.tracks?.length ?? 0,

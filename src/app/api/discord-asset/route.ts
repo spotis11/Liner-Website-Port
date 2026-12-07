@@ -14,6 +14,7 @@ import { NextRequest } from "next/server";
 import {
   DISCORD_API,
   UPSTREAM_TIMEOUT_MS,
+  BROWSER_USER_AGENT,
   discordAuthHeaders,
 } from "@/lib/discord-auth";
 
@@ -96,7 +97,9 @@ async function uploadDiscordAsset(
   const putRes = await fetch(slot.upload_url, {
     method: "PUT",
     headers: { "Content-Type": mime },
-    body: bytes,
+    // an exact ArrayBuffer copy — the undici BodyInit overload rejects plain
+    // Uint8Array views
+    body: bytes.slice().buffer as ArrayBuffer,
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   console.log(`[discord-asset] put ${putRes.status}`);

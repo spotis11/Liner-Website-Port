@@ -64,22 +64,63 @@ export function useProviderSignIn(onSignedIn: () => void) {
   const signedIn = useRef(onSignedIn);
   signedIn.current = onSignedIn;
 
+  // ---- web-port resume -------------------------------------------------------
+  // The web port's Google sign-in may send the SAME TAB to the upstream
+  // authorize url (popup blocked), so the in-memory attempt would die with
+  // the page. Persist the attempt and restore it on the next mount — the
+  // polling effect below picks it up as if the page never changed.
+  const ATTEMPT_STORE_KEY = "liner_provider_attempt";
+
+  const persistAttempt = useCallback((value: Attempt | null) => {
+    if (typeof window === "undefined") return;
+    try {
+      if (value) {
+        window.sessionStorage.setItem(
+          ATTEMPT_STORE_KEY,
+          JSON.stringify(value),
+        );
+      } else {
+        window.sessionStorage.removeItem(ATTEMPT_STORE_KEY);
+      }
+    } catch {
+      /* private-mode / quota — the in-memory attempt still works */
+    }
+  }, []);
+
   const finish = useCallback(
     (tokens: AuthTokens) => {
+      persistAttempt(null);
       setAttempt(null);
       setLink(null);
       setSignUp(null);
       acceptTokens(tokens);
       signedIn.current();
     },
-    [acceptTokens],
+    [acceptTokens, persistAttempt],
   );
+
+  // restore a persisted attempt once on mount (same-tab round trips)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let stored: Attempt | null = null;
+    try {
+      const raw = window.sessionStorage.getItem(ATTEMPT_STORE_KEY);
+      if (raw) stored = JSON.parse(raw) as Attempt;
+    } catch {
+      stored = null;
+    }
+    if (stored?.attemptId && stored?.secret) {
+      setAttempt(stored);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!attempt || link || signUp) return;
     const check = async () => {
       if (checking.current) return;
       if (Date.now() - attempt.startedAt > WAIT_LIMIT_MS) {
+        persistAttempt(null);
         setAttempt(null);
         setError("expired");
         return;
@@ -107,10 +148,12 @@ export function useProviderSignIn(onSignedIn: () => void) {
           return;
         }
         setAttempt(null);
+        persistAttempt(null);
         setError(result.reason ?? "failed");
       } catch (err) {
         if (err instanceof ApiError && err.status > 0) {
           setAttempt(null);
+          persistAttempt(null);
           setError(errorOf(err));
         }
       } finally {
@@ -137,19 +180,28 @@ export function useProviderSignIn(onSignedIn: () => void) {
         provider,
         await sha256Hex(secret),
       );
-      window.open(started.authorizeUrl, "_blank", "noopener,noreferrer");
-      setAttempt({
+      const next: Attempt = {
         provider,
         attemptId: started.attemptId,
         secret,
         startedAt: Date.now(),
-      });
+      };
+      persistAttempt(next);
+      setAttempt(next);
+      // popup first (keeps this page polling); when the browser blocks it
+      // (no user-activation left after the await), fall back to a SAME-TAB
+      // round trip — the persisted attempt is restored on the next mount and
+      // polling resumes as if the page never changed
+      const popup = window.open(started.authorizeUrl, "_blank", "noopener,noreferrer");
+      if (!popup) {
+        window.location.href = started.authorizeUrl;
+      }
     } catch (err) {
       setError(errorOf(err));
     } finally {
       setStarting(null);
     }
-  }, []);
+  }, [persistAttempt]);
 
   const connect = useCallback(
     async (proof: { password: string } | { takeOver: true }) => {
@@ -190,11 +242,12 @@ export function useProviderSignIn(onSignedIn: () => void) {
   );
 
   const cancel = useCallback(() => {
+    persistAttempt(null);
     setAttempt(null);
     setLink(null);
     setSignUp(null);
     setError(null);
-  }, []);
+  }, [persistAttempt]);
 
   return {
     waitingFor: link || signUp ? null : (attempt?.provider ?? null),

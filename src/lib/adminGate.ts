@@ -199,13 +199,16 @@ function cookieAuth(via: "cookie" | "secret" = "cookie"): AdminAuthResult {
 }
 
 function verificationFailure(verification: AdminVerification): AdminAuthResult {
+  // AdminVerification is a union — the ok:true branch has no `reason`, so
+  // narrow before reading it
+  const reason = verification.ok ? "invalid_token" : verification.reason;
   const status =
-    verification.reason === "not_admin"
+    reason === "not_admin"
       ? 403
-      : verification.reason === "upstream_unreachable"
+      : reason === "upstream_unreachable"
         ? 502
         : 401;
-  return { ok: false, status, reason: verification.reason ?? "invalid_token" };
+  return { ok: false, status, reason };
 }
 
 /**
