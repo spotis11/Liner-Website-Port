@@ -26,6 +26,10 @@ export default function WindowControlsNotch({
       transition={WINDOW_CONTROLS_MORPH}
       data-no-window-drag
       data-no-tooltip="true"
+      // the web shell's shim hides the whole capsule through this attribute
+      // (a browser has no window to minimize/maximize/close); the desktop app
+      // never runs the shim, so the controls stay untouched there
+      data-window-controls
     >
       <Notch align="end" tone={tone} blur={blur}>
         <WindowControls bare />

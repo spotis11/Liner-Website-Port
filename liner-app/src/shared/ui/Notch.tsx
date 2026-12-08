@@ -121,7 +121,7 @@ export function Notch({
       <div
         ref={contentRef}
         className={cn(
-          "absolute top-0 flex items-center gap-[2px] text-text-primary",
+          "absolute top-0 flex items-center gap-[2px] text-text-primary w-max",
           align === "center" && "px-[4px]",
           align === "end" &&
             "pr-[2px] pl-[6px] [&>button:first-child]:rounded-bl-[10px]",

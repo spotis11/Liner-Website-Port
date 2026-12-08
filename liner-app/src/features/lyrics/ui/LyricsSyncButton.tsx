@@ -99,22 +99,31 @@ function injectSyncedLyrics(content: string, trackId: string): void {
   }
 }
 
-// Visible only while the track has no usable sync: the active provider is
-// plain (or there is no provider data at all and the parsed text never moves).
+// Visible only while the track really has no usable sync. The parsed lines the
+// canvas draws are the source of truth — a provider can CLAIM word/line timing
+// while the text that came back is plain (nothing ever moves), and the pill
+// must show for that. No lyrics at all also counts: the engine can still find
+// timed lines somewhere else.
 export function useLyricsSyncAvailable(): boolean {
   const availableProviders = useLyricsStore((s) => s.availableProviders);
-  const activeProvider = useLyricsStore((s) => s.activeProvider);
   const braccatoLyrics = useLyricsStore((s) => s.braccatoLyrics);
   const lyricsLoading = useLyricsStore((s) => s.lyricsLoading);
   const instrumental = useLyricsStore((s) => s.instrumental);
   const trackId = usePlayerStore((s) => Boolean(s.currentTrack?.id));
 
-  const current =
-    availableProviders.find((p) => p.provider === activeProvider) ??
-    availableProviders[0];
-  const isSynced = current
-    ? current.syncLevel !== "plain"
-    : braccatoLyrics.some((l) => (l.startTimeMs ?? 0) > 0);
+  const isSynced =
+    braccatoLyrics.some(
+      (l) =>
+        (l.startTimeMs ?? 0) > 0 ||
+        (l.durationMs ?? 0) > 0 ||
+        (l.parts ?? []).some(
+          (part) =>
+            (part.durationMs ?? 0) > 0 &&
+            typeof part.words === "string" &&
+            part.words.trim() !== "",
+        ),
+    ) ||
+    availableProviders.some((p) => p.provider === SYNC_PROVIDER_NAME);
 
   return Boolean(trackId) && !lyricsLoading && !instrumental && !isSynced;
 }

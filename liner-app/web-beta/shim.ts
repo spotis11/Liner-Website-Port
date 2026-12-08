@@ -1474,14 +1474,15 @@ function injectWebChromeOverrides(): void {
   const style = document.createElement("style");
   style.id = "liner-web-shell-css";
   // a browser has no window to minimize/maximize/close: hide every window-
-  // controls capsule. The fullscreen player's variant carries NO
-  // data-window-controls attribute — its container is styled with the
-  // arbitrary variant `[&>button:first-child]`, a stable literal we can
-  // match with an attribute-contains selector (verified live 2026-11-25;
-  // the lyrics-offset pill uses `[&>:first-child>button]` — NOT matched).
+  // controls capsule. The fullscreen notch wrapper carries data-window-
+  // controls (WindowControlsNotch) and every WindowControls instance sets it
+  // on its root, so this attribute alone hides them all. The old class-
+  // contains matcher on the Notch's `[&>button:first-child]` arbitrary
+  // variant is GONE: the Liner Sync pill's notch shares that exact Notch
+  // component, and the rule display:none'd the whole corner (fixed live
+  // 2026-12-08).
   style.textContent = [
     "[data-window-controls], .window-controls-pill { display: none !important; }",
-    "[class*='[&>button:first-child'] { display: none !important; }",
   ].join("\n");
   document.head.appendChild(style);
 }

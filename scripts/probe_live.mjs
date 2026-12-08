@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto("https://liner-web-liner-bot-f3eq.running.sh", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(9000);
+console.log("URL:", page.url());
+console.log("TITLE:", await page.title());
+console.log("TEXT:", (await page.evaluate(() => document.body.innerText)).slice(0, 700).replace(/\n+/g, " | "));
+const inputs = await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => ({ type: i.type, ph: i.placeholder, visible: !!i.offsetParent })));
+console.log("INPUTS:", JSON.stringify(inputs));
+await page.screenshot({ path: "/tmp/probe-boot.png" });
+await browser.close();
