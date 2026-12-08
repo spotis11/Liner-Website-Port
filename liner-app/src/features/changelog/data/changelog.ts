@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.5.2",
+    date: "2026-12-08",
+    title: "Liner Sync takes the corner — updates greet you again",
+    entries: [
+      {
+        type: "changed",
+        text: "The fullscreen player's corner button is now Liner Sync — the small Liner logo next to the name. It replaces the AI Translate button (which stays in Settings) and carries the lyrics sync engine: it appears only while the loaded lyrics carry no timing, and one click lines the words up with the music through Evi's catalog, LRCLIB's volunteer database or a queued Evi sync job.",
+      },
+      {
+        type: "fixed",
+        text: "The ColorOS-style update screen greets you again: a deploy that lands while you are away now shows the one-time “Update successful — What's new” card on your next visit. Updates used to apply silently — the freshly served page could never see itself as “an update available”, so neither the download card nor the what's-new screen ever appeared.",
+      },
+    ],
+  },
+  {
     version: "2.5.1",
     date: "2026-12-08",
     title: "Lyrics won't sync? Sync them — powered by Evi",

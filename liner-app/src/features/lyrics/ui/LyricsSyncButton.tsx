@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckFill, Refresh1Line } from "@mingcute/react";
+import { Notch } from "@/shared/ui";
+import logo from "@/assets/logo.svg";
 import { useLyricsStore, type LyricsProviderOption } from "../store/lyricsStore";
 import { linerDb, type CachedLyricsRecord } from "@/shared/storage";
 import { getApiBaseUrl } from "@/shared/api/baseUrl";
 import { usePlayerStore } from "@/features/player/store/playerStore";
 import { useTranslation } from "@/languages";
 import type { LyricsCandidate } from "@/shared/contracts/lyrics";
-import { cn } from "@/shared/lib";
 
-// The "Sync lyrics" action: shown only while the loaded lyrics carry no sync
-// (plain text) or no lyrics at all. Talks to the site's own lyrics-sync
-// engine (/api/lyrics-sync), which converts Evi's word-timed lines (or an
-// LRCLIB fallback) into a richsync candidate and can queue Evi's own sync
-// workers for tracks nobody has timed yet. The synced result is injected as a
-// regular provider so the whole lyrics pipeline treats it like any other.
+// The lyrics sync engine: when the loaded lyrics carry no timing, the site
+// offers "Liner Sync". It talks to the site's own lyrics-sync engine
+// (/api/lyrics-sync), which converts Evi's word-timed lines (or an LRCLIB
+// fallback) into a richsync candidate and can queue Evi's own sync workers
+// for tracks nobody has timed yet. The synced result is injected as a regular
+// provider so the whole lyrics pipeline treats it like any other.
+//
+// UI: the fullscreen player's top-right corner pill — the small Liner logo
+// next to the name (the owner's spec). It replaced the AI Translate corner
+// pill, and only exists while the lyrics are not on sync.
 export const SYNC_PROVIDER_NAME = "Evi Sync";
 
 type SyncState =
@@ -96,7 +101,6 @@ function injectSyncedLyrics(content: string, trackId: string): void {
 
 // Visible only while the track has no usable sync: the active provider is
 // plain (or there is no provider data at all and the parsed text never moves).
-// Lives on the notch controls so the group is mounted/unmounted cleanly.
 export function useLyricsSyncAvailable(): boolean {
   const availableProviders = useLyricsStore((s) => s.availableProviders);
   const activeProvider = useLyricsStore((s) => s.activeProvider);
@@ -115,8 +119,15 @@ export function useLyricsSyncAvailable(): boolean {
   return Boolean(trackId) && !lyricsLoading && !instrumental && !isSynced;
 }
 
-export function LyricsSyncButton() {
-  const { t } = useTranslation();
+// The whole engine as one hook: state machine, POST + queued-job polling,
+// per-track invalidation. Consumers render their own shell around it.
+function useLyricsSyncEngine(): {
+  trackId: string | null;
+  syncAvailable: boolean;
+  state: SyncState;
+  position: number | null;
+  startSync: () => void;
+} {
   const [state, setState] = useState<SyncState>("idle");
   const [position, setPosition] = useState<number | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -237,36 +248,37 @@ export function LyricsSyncButton() {
     }
   }, [applyAnswer, stopPolling]);
 
+  return { trackId, syncAvailable, state, position, startSync };
+}
+
+// The fullscreen player's top-right corner notch: the small Liner logo beside
+// "Liner Sync". Mounted only while the lyrics carry no sync — the moment
+// anything synced loads (including our own result) it disappears. Clicking
+// runs the engine; while a queued Evi job works, the label follows the state.
+export function LinerSyncPill() {
+  const { t } = useTranslation();
+  const { trackId, syncAvailable, state, position, startSync } =
+    useLyricsSyncEngine();
+
   if (!trackId || !syncAvailable) return null;
-  if (state === "success") {
-    return (
-      <div className="flex">
-        <span
-          className="w-[26px] h-[26px] min-w-[26px] min-h-[26px] rounded-control flex items-center justify-center text-white"
-          aria-label={t("player.sync_lyrics_done")}
-          title={t("player.sync_lyrics_done")}
-        >
-          <CheckFill size={14} />
-        </span>
-      </div>
-    );
-  }
 
   const label =
-    state === "working"
-      ? position !== null
-        ? t("player.sync_lyrics_queued")
-        : t("player.sync_lyrics_working")
-      : state === "failed"
-        ? t("player.sync_lyrics_failed")
-        : state === "none"
-          ? t("player.sync_lyrics_none")
-          : state === "unavailable"
-            ? t("player.sync_lyrics_unavailable")
-            : t("player.sync_lyrics");
+    state === "success"
+      ? t("player.sync_lyrics_done")
+      : state === "working"
+        ? position !== null
+          ? t("player.sync_lyrics_queued")
+          : t("player.sync_lyrics_working")
+        : state === "failed"
+          ? t("player.sync_lyrics_failed")
+          : state === "none"
+            ? t("player.sync_lyrics_none")
+            : state === "unavailable"
+              ? t("player.sync_lyrics_unavailable")
+              : "Liner Sync";
 
   return (
-    <div className="flex">
+    <Notch align="end" tone="glass" blur>
       <button
         type="button"
         onClick={(e) => {
@@ -276,22 +288,24 @@ export function LyricsSyncButton() {
         }}
         aria-label={label}
         title={label}
-        className={cn(
-          ICON_SYNC_BUTTON,
-          "transition-all border-none bg-transparent cursor-pointer",
-          state !== "idle" && "text-white",
-        )}
+        data-no-window-drag
+        className="inline-flex h-[26px] cursor-pointer select-none items-center gap-[6px] rounded-control border-none bg-transparent px-[9px] text-[12px] font-[600] leading-none tracking-wide text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white active:scale-[0.95]"
       >
-        <Refresh1Line
-          size={13}
-          className={cn(state === "working" && "animate-spin")}
-        />
+        {state === "working" ? (
+          <Refresh1Line size={12} className="animate-spin" aria-hidden />
+        ) : state === "success" ? (
+          <CheckFill size={12} aria-hidden />
+        ) : (
+          <img
+            src={logo}
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="h-[11px] w-auto select-none"
+          />
+        )}
+        <span className="relative">{label}</span>
       </button>
-    </div>
+    </Notch>
   );
 }
-
-// matches the notch controls' icon button sizing (ICON_BUTTON there is local;
-// re-declared to keep this file free of cross-module style imports)
-const ICON_SYNC_BUTTON =
-  "w-[26px] h-[26px] min-w-[26px] min-h-[26px] rounded-control flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 active:scale-95";

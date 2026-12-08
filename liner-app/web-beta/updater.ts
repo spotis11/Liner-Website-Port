@@ -59,11 +59,72 @@ const CHANGELOG_URL = "/liner/fan/changelog.json";
 const SHELL_CACHE = "liner-shell-v8";
 const APPLIED_KEY = "liner_update_applied";
 const ACK_KEY = "liner_whats_new_ack";
+// the version this client last RAN — the silent-update detector's baseline
+const SEEN_KEY = "liner_client_seen";
 const POLL_MS = 5 * 60 * 1000;
 const VISIBILITY_MIN_MS = 60 * 1000;
 const CONCURRENCY = 2;
 
 const norm = (v: string): string => v.trim().replace(/^[vV]/, "");
+
+/** Segment-wise version compare ("2.5.10" sorts after "2.5.9"). */
+function cmpVersions(a: string, b: string): number {
+  const pa = a.split(/[.-]/);
+  const pb = b.split(/[.-]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const xa = pa[i] ?? "0";
+    const xb = pb[i] ?? "0";
+    const na = Number(xa);
+    const nb = Number(xb);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) {
+      return na < nb ? -1 : 1;
+    }
+    if (xa !== xb) return xa < xb ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The shell document is served network-first: after a deploy the very next
+ * load already boots the NEW version, whose baked version matches the
+ * manifest — so "update available" can never fire for it, and the in-app
+ * download flow (the only writer of liner_update_applied) never ran either.
+ * Updates therefore applied silently and the ColorOS screens never showed.
+ *
+ * This detects that silent path: the client last ran a version OLDER than
+ * the one it is running right now. Returns the version to greet ("" = none).
+ * Recording happens on every call — the baseline for the next comparison.
+ */
+function silentUpdateVersion(): string {
+  if (!CLIENT_VERSION) return "";
+  let seen = "";
+  try {
+    seen = norm(localStorage.getItem(SEEN_KEY) ?? "");
+  } catch {
+    return ""; // storage unavailable — never nag on a maybe
+  }
+  // seed from older traces of the same question (the acked what's-new or the
+  // version an in-app download applied) so the first release with this
+  // detection still greets clients that visited before it existed
+  if (!seen) {
+    try {
+      seen = norm(localStorage.getItem(ACK_KEY) ?? "");
+    } catch { /* ignore */ }
+  }
+  if (!seen) {
+    try {
+      const applied = JSON.parse(
+        localStorage.getItem(APPLIED_KEY) ?? "null",
+      ) as { version?: string } | null;
+      seen = norm(applied?.version ?? "");
+    } catch { /* ignore */ }
+  }
+  try {
+    localStorage.setItem(SEEN_KEY, CLIENT_VERSION);
+  } catch { /* private mode */ }
+  if (!seen) return ""; // first visit — a fresh install is not an update
+  return cmpVersions(CLIENT_VERSION, seen) > 0 ? CLIENT_VERSION : "";
+}
 const fmtBytes = (n: number): string =>
   n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
@@ -692,10 +753,20 @@ async function maybeShowWhatsNew(): Promise<void> {
   if (!CLIENT_VERSION) return;
   let applied: { version?: string } | null = null;
   try {
-    applied = JSON.parse(localStorage.getItem(APPLIED_KEY) ?? "null") as { version?: string } | null;
-  } catch { applied = null; }
-  const version = norm(applied?.version ?? "");
-  if (!version || version !== norm(CLIENT_VERSION)) return;
+    applied = JSON.parse(localStorage.getItem(APPLIED_KEY) ?? "null") as {
+      version?: string;
+    } | null;
+  } catch {
+    applied = null;
+  }
+  // why this boot may deserve the greeting: an in-app download applied
+  // exactly this version, or the shell silently landed a version the client
+  // has never run (network-first document — see silentUpdateVersion)
+  const version =
+    norm(applied?.version ?? "") === norm(CLIENT_VERSION)
+      ? norm(CLIENT_VERSION)
+      : silentUpdateVersion();
+  if (!version) return;
   let ack = "";
   try {
     ack = norm(localStorage.getItem(ACK_KEY) ?? "");

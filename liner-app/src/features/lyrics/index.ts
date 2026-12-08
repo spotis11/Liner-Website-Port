@@ -31,6 +31,7 @@ export {
   useOffsetControlVisible,
 } from "./ui/LyricsProviderIsland";
 export { LyricsNotchControls } from "./ui/LyricsNotchControls";
+export { LinerSyncPill } from "./ui/LyricsSyncButton";
 // website port: AI translation of lyrics (our own /api/ai-translate backend)
 export {
   useLyricsAiTranslation,

@@ -2,14 +2,20 @@
 //
 // Serves the real built shell on 127.0.0.1 with a switchable version.json and
 // drives headless Chromium through the whole contract:
-//   1. manifest version == baked client version  → NO splash, app boots bare
-//   2. manifest version bumped                    → splash "New update available"
-//   3. click "Update now"                         → download (progress+logs) →
-//      "Getting ready…"                            → automatic reload
-//   4. after reload, manifest bumped again        → splash returns (old client)
-//   5. manifest reset to client version           → NO splash again
+//   1. manifest == baked client version, no history     → NO splash
+//   2. manifest bumped                                  → "Update available"
+//      splash with the new version and a Download button; persists on reload
+//   3. manifest reset to client version                 → NO splash again
+//   4. SILENT update (the 2.5.2 fix): manifest == client but the client last
+//      ran an OLDER version (liner_client_seen)         → one-time ColorOS
+//      "Update successful — What's new" card; "Let's go!" acks it and a
+//      reload keeps it gone
+//   5. rollback guard: seen version NEWER than client   → NO greeting
+//   6. ancient baseline (only old acks/applies)         → NO greeting
 //
-// The baked client version is extracted from the published updater bundle.
+// One page, one context: every scenario resets storage, seeds what it needs
+// and reloads — the updater boots on DOMContentLoaded, so a reload with
+// pre-seeded storage reproduces each boot state exactly.
 import { chromium } from "playwright";
 import { readFileSync, writeFileSync } from "fs";
 import http from "http";
@@ -61,36 +67,72 @@ const page = await browser.newPage();
 const base = `http://127.0.0.1:${PORT}/liner/`;
 const fails = [];
 const check = (name, cond) => { console.log(`${cond ? "PASS" : "FAIL"}  ${name}`); if (!cond) fails.push(name); };
+const splashText = () => page.textContent("#liner-upd").catch(() => "");
+const splashOpen = () => page.$("#liner-upd").then((n) => n !== null);
 
-// 1) same version → no splash
-writeState();
-await page.goto(base, { waitUntil: "load" });
-await page.waitForTimeout(2500);
-check("no splash when versions match", (await page.$("#liner-upd")) === null);
+// reset storage, apply the scenario's seeds, reload — a clean boot
+async function boot(seeds = {}) {
+  await page.goto(base, { waitUntil: "commit" }).catch(() => {});
+  await page.waitForTimeout(400);
+  await page.evaluate((s) => {
+    localStorage.clear();
+    for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
+  }, seeds);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(2500);
+}
 
-// 2) version bump → splash appears automatically with both versions
-version = bump(CLIENT_VERSION); writeState();
-await page.reload({ waitUntil: "load" });
-await page.waitForSelector("#liner-upd", { timeout: 10000 }).then(() => check("splash appears on version bump", true))
-  .catch(() => check("splash appears on version bump", false));
-const card = await page.textContent("#liner-upd").catch(() => "");
-check("splash names old → new version", card.includes(`v${CLIENT_VERSION}`) && card.includes(`v${version}`));
-check("splash offers Update button", (await page.$("#liner-upd .lu-btn")) !== null);
-
-// 3) click → download → getting ready → auto reload; after reload the client
-//    is still the old version, so the splash returns for the new one
-await page.click("#liner-upd .lu-btn");
-await page.waitForNavigation({ timeout: 20000 }).then(() => check("auto-reload after prepare", true))
-  .catch(() => check("auto-reload after prepare", false));
-await page.waitForTimeout(1500);
-const after = await page.textContent("#liner-upd").catch(() => "");
-check("splash returns after reload (client still old)", after.includes("New update available") && after.includes(`v${version}`));
-
-// 4) manifest back to client version → silent boot
+// 1) same version, no history → no splash
 version = CLIENT_VERSION; writeState();
-await page.reload({ waitUntil: "load" });
+await boot();
+check("no splash when versions match (fresh visitor)", !(await splashOpen()));
+
+// 2) manifest bump → "Update available" splash, persists across reloads
+version = bump(CLIENT_VERSION); writeState();
+await boot();
+await page.waitForSelector("#liner-upd", { timeout: 10000 })
+  .then(() => check("splash appears on version bump", true))
+  .catch(() => check("splash appears on version bump", false));
+check("splash names the new version", (await splashText()).includes(`v${version}`));
+check("splash offers Download update", (await page.$("#liner-upd .lu-cta")) !== null);
+await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForTimeout(2000);
-check("no splash once manifest matches again", (await page.$("#liner-upd")) === null);
+check("splash persists on reload (client still old)",
+  (await splashText()).includes("Update available") && (await splashText()).includes(`v${version}`));
+
+// 3) manifest back to client version → silent boot again
+version = CLIENT_VERSION; writeState();
+await boot();
+check("no splash once manifest matches again", !(await splashOpen()));
+
+// 4) THE 2.5.2 FIX — silent update: the shell document is network-first, so
+//    after a deploy the next load already runs the NEW client while the
+//    manifest matches it. The baseline (liner_client_seen) is older → the
+//    one-time ColorOS "Update successful" card must greet the visitor.
+await boot({ liner_client_seen: lower(CLIENT_VERSION, 2) });
+await page.waitForSelector("#liner-upd", { timeout: 10000 })
+  .then(() => check("silent update greets with the what's-new card", true))
+  .catch(() => check("silent update greets with the what's-new card", false));
+const greeted = await splashText();
+check("greeting says Update successful", greeted.includes("Update successful"));
+check("greeting names the running version", greeted.includes(`v${CLIENT_VERSION}`));
+check("greeting offers Let's go!", (await page.$("#liner-upd .lu-cta")) !== null);
+await page.click("#liner-upd .lu-cta");
+await page.waitForTimeout(500);
+check("greeting closes on Let's go!", !(await splashOpen()));
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForTimeout(2000);
+check("greeting stays acked after reload", !(await splashOpen()));
+
+// 5) rollback guard: the baseline is NEWER than the running client (deploy
+//    rolled back) → never greet
+await boot({ liner_client_seen: bump(bump(CLIENT_VERSION)) });
+check("no greeting on version rollback", !(await splashOpen()));
+
+// 6) ancient baseline (only old acks/applies) → still an upgrade: greet once
+//    (someone jumping from 0.9.0 to 2.5.2 deserves the what's-new card too)
+await boot({ liner_client_seen: "0.9.0", liner_whats_new_ack: "0.9.0" });
+check("ancient baseline still counts as an upgrade", await splashOpen());
 
 await browser.close();
 server.close();
@@ -99,3 +141,4 @@ if (fails.length) { console.log("FAILED:", fails.join("; ")); process.exit(1); }
 console.log("ALL UPDATER FLOW TESTS PASSED");
 
 function bump(v) { const [a, b, c] = v.split(".").map(Number); return `${a}.${b}.${c + 1}`; }
+function lower(v, by) { const [a, b, c] = v.split(".").map(Number); return `${a}.${b}.${Math.max(0, c - by)}`; }

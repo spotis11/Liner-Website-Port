@@ -8,6 +8,7 @@ import { FullscreenFrameGlass } from "./FullscreenFrameGlass";
 import {
   useLyricsStore,
   LyricsNotchControls,
+  LinerSyncPill,
   useCanvasTranslatedLyrics,
 } from "@/features/lyrics";
 import { AnimatePresence, motion } from "framer-motion";
@@ -293,6 +294,12 @@ export function FullscreenPlayer({
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+
+      {/* top-right corner: the lyrics sync engine (only while unsynced) —
+          the mirror of the close notch, where AI Translate used to sit */}
+      <div className="absolute top-1.5 right-1.5 z-30">
+        <LinerSyncPill />
       </div>
 
       <div className="absolute top-1.5 left-1.5 z-30">

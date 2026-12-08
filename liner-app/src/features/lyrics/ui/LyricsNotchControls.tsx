@@ -14,10 +14,6 @@ import {
   useOffsetControlVisible,
 } from "./LyricsProviderIsland";
 import { ReportLyricsDialog, type ReportedTrack } from "./ReportLyricsDialog";
-import {
-  LyricsSyncButton,
-  useLyricsSyncAvailable,
-} from "./LyricsSyncButton";
 import { usePlayerStore } from "@/features/player/store/playerStore";
 import { useTranslation } from "@/languages";
 import { cn } from "@/shared/lib";
@@ -418,7 +414,6 @@ export function LyricsNotchControls({ hasLyrics }: LyricsNotchControlsProps) {
   );
   const offsetVisible = useOffsetControlVisible();
   const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack?.id));
-  const syncAvailable = useLyricsSyncAvailable();
 
   const groups: { key: string; node: ReactNode }[] = [];
   if (providerCount > (hasLyrics ? 0 : 1)) {
@@ -429,11 +424,6 @@ export function LyricsNotchControls({ hasLyrics }: LyricsNotchControlsProps) {
   }
   if (hasTrackQuery) {
     groups.push({ key: "genius", node: <GeniusButton /> });
-  }
-  // the Evi sync action only exists while the lyrics carry no sync — the
-  // moment anything synced loads (including our own result) it disappears
-  if (syncAvailable) {
-    groups.push({ key: "sync", node: <LyricsSyncButton /> });
   }
   if (hasLyrics && offsetVisible) {
     groups.push({ key: "offset", node: <LyricsProviderIsland /> });
