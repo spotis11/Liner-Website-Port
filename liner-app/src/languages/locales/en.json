@@ -504,7 +504,26 @@
     "discord_back_to_login": "Back to sign in",
     "web_signup_title": "You can’t create an account here",
     "web_signup_body": "The web port doesn’t support sign-ups — create your account on tryliner.fun (or download the desktop Liner app), then come back and sign in.",
-    "web_signup_cta": "Open tryliner.fun"
+    "web_signup_cta": "Open tryliner.fun",
+    "otp": {
+      "title": "Device verification",
+      "heading": "Email",
+      "sent_line": "We just sent your authentication code via email to {email}.",
+      "expires_line": "The code will expire at {time}.",
+      "code_label": "Verification code",
+      "verify": "Verify",
+      "verifying": "Verifying…",
+      "trouble_title": "Having trouble verifying via email?",
+      "resend": "Re-send the authentication code",
+      "resend_in": "Re-send available in {seconds}s",
+      "spam_hint": "Tip: not in your inbox? Check your spam folder — the mail can take a few minutes to arrive.",
+      "back": "Back to sign in",
+      "error_invalid": "That code isn't right.",
+      "error_expired": "This code has expired. Go back and sign in again to get a fresh one.",
+      "error_too_many": "Too many wrong codes. Go back and sign in again to start over.",
+      "error_send_failed": "We couldn't email your code right now. Please go back and try again in a few minutes.",
+      "attempts_left": "{attempts} attempts remaining."
+    }
   },
   "player": {
     "repeat_off": "Repeat: off",

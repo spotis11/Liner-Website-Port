@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.5.0",
+    date: "2026-12-08",
+    title: "A code from your email guards every sign-in",
+    entries: [
+      {
+        type: "added",
+        text: "Email verification codes are here: every sign-in and every new registration now asks for a 6-digit code that Liner emails you before the session opens. Wrong password or not, nobody gets in without your inbox — the code works once and for 10 minutes, with a re-send button (60 s cooldown) and a clear “check your spam folder” hint on the screen and in the mail.",
+      },
+      {
+        type: "added",
+        text: "The verification screen follows GitHub's device-verification layout in Liner's own style: masked email address, code expiry time, single code field with a Verify button and a Having-trouble card. The codes arrive from the Liner system mailbox in a new dark one-pager built around the code itself.",
+      },
+      {
+        type: "fixed",
+        text: "Behind the scenes the pending sign-in is sealed (AES-256-GCM) until the code checks out, wrong-code attempts cap at five, and the mail transport failure blocks the sign-in loudly instead of ever letting a session through unguarded.",
+      },
+    ],
+  },
+  {
     version: "2.4.0",
     date: "2026-12-07",
     title: "Sign up for real — and Google joins",

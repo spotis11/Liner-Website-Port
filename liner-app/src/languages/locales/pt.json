@@ -395,6 +395,25 @@
       "login_successful": "Login bem-sucedido",
       "account_created": "Conta criada!",
       "logged_in": "Conectado!"
+    },
+    "otp": {
+      "title": "Verificação do dispositivo",
+      "heading": "E-mail",
+      "sent_line": "Acabamos de enviar seu código de autenticação por e-mail para {email}.",
+      "expires_line": "O código expira às {time}.",
+      "code_label": "Código de verificação",
+      "verify": "Verificar",
+      "verifying": "Verificando…",
+      "trouble_title": "Problemas para verificar por e-mail?",
+      "resend": "Reenviar o código de autenticação",
+      "resend_in": "Reenvio disponível em {seconds}s",
+      "spam_hint": "Dica: não chegou? Verifique sua pasta de spam — o e-mail pode levar alguns minutos.",
+      "back": "Voltar ao login",
+      "error_invalid": "Esse código não está certo.",
+      "error_expired": "Este código expirou. Faça login novamente para receber outro.",
+      "error_too_many": "Muitos códigos errados. Faça login novamente para recomeçar.",
+      "error_send_failed": "Não foi possível enviar seu código agora. Tente novamente em alguns minutos.",
+      "attempts_left": "{attempts} tentativas restantes."
     }
   },
   "player": {

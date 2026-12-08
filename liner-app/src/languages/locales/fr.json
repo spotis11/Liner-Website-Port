@@ -445,6 +445,25 @@
       "login_successful": "Connexion réussie",
       "account_created": "Compte créé !",
       "logged_in": "Connecté !"
+    },
+    "otp": {
+      "title": "Vérification de l'appareil",
+      "heading": "E-mail",
+      "sent_line": "Nous venons d'envoyer votre code d'authentification par e-mail à {email}.",
+      "expires_line": "Le code expirera à {time}.",
+      "code_label": "Code de vérification",
+      "verify": "Vérifier",
+      "verifying": "Vérification…",
+      "trouble_title": "Des difficultés à vérifier par e-mail ?",
+      "resend": "Renvoyer le code d'authentification",
+      "resend_in": "Nouvel envoi possible dans {seconds}s",
+      "spam_hint": "Astuce : rien reçu ? Vérifiez votre dossier spam — l'e-mail peut prendre quelques minutes.",
+      "back": "Retour à la connexion",
+      "error_invalid": "Ce code n'est pas correct.",
+      "error_expired": "Ce code a expiré. Reconnectez-vous pour en recevoir un nouveau.",
+      "error_too_many": "Trop de codes erronés. Reconnectez-vous pour recommencer.",
+      "error_send_failed": "Impossible d'envoyer le code pour le moment. Réessayez dans quelques minutes.",
+      "attempts_left": "{attempts} tentatives restantes."
     }
   },
   "player": {

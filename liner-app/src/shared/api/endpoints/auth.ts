@@ -2,6 +2,7 @@ import { setAuthSession } from "../auth-session";
 import { call } from "../call";
 import { request } from "../http/request";
 import { proofBody, proofCredentials, withAuthProof } from "./authProof";
+import { resolveOtpGate } from "../auth-otp";
 import { normalizeWebsiteSession, normalizeWebsiteUser } from "../websiteUser";
 import type {
   AuthTokens,
@@ -12,13 +13,17 @@ import type {
 
 export const authApi = {
   async login(email: string, password: string): Promise<AuthTokens> {
-    const result = await withAuthProof("login", email, (proof) =>
+    const raw = await withAuthProof("login", email, (proof) =>
       call(
         "POST /v1/auth/login",
         { body: { email, password, ...proofBody(proof) } },
         { allowRefresh: false, credentials: proofCredentials(proof) },
       ),
     );
+    // EMAIL OTP GATE: a gated answer ({ otpRequired: true, ... }) opens the
+    // verification screen and only resolves once the emailed code checked
+    // out — the session the server vaulted comes back as the final answer.
+    const result = await resolveOtpGate(raw);
     setAuthSession(result);
     return result;
   },
@@ -29,7 +34,7 @@ export const authApi = {
     username: string,
     displayName: string,
   ): Promise<AuthTokens> {
-    const result = await withAuthProof("register", email, (proof) =>
+    const raw = await withAuthProof("register", email, (proof) =>
       call(
         "POST /v1/auth/register",
         {
@@ -44,6 +49,8 @@ export const authApi = {
         { allowRefresh: false, credentials: proofCredentials(proof) },
       ),
     );
+    // same gate as login — "about to register" also requires the emailed code
+    const result = await resolveOtpGate(raw);
     setAuthSession(result);
     return result;
   },

@@ -17,6 +17,7 @@ import {
   isUpstreamTrackId,
   resolveUpstreamTrackId,
 } from "@/lib/lyricsIdResolver";
+import { emailFromAuthBody, OtpError, startOtpChallenge } from "@/lib/otp";
 
 // website route handlers reused directly (same process, no HTTP hop): the
 // website session surface the SPA needs is exactly the pre-v1.25 /api/*
@@ -300,6 +301,88 @@ async function forward(
   }
 }
 
+/**
+ * EMAIL OTP GATE — upstream login/register interception. The upstream answer
+ * (real tokens + user) is vaulted into EmailOtp and a 6-digit code is emailed
+ * to the account's inbox; the client only receives the challenge. Only
+ * /api/auth/otp/verify releases the vaulted answer, after the code check.
+ * Owner order 2026-12-08: nobody signs in (or finishes registering) until
+ * they receive the code from their email.
+ */
+async function upstreamAuthWithOtpGate(
+  req: NextRequest,
+  route: "auth/login" | "auth/register",
+  search: string,
+  bodyBytes: ArrayBuffer | null,
+): Promise<Response> {
+  const res = await forward(req, `/v1/${route}${search}`, bodyBytes);
+  if (res.status !== 200) return res;
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) return res;
+  const answerText = await res.text();
+  let answer: { accessToken?: unknown; user?: unknown };
+  try {
+    answer = JSON.parse(answerText);
+  } catch {
+    return new NextResponse(answerText, {
+      status: res.status,
+      headers: { "content-type": contentType },
+    });
+  }
+  // shape guard: only gate answers that actually carry a session
+  if (typeof answer.accessToken !== "string" || !answer.accessToken) {
+    return new NextResponse(answerText, {
+      status: res.status,
+      headers: { "content-type": contentType },
+    });
+  }
+  const email = emailFromAuthBody(bodyBytes);
+  if (!email) {
+    // cannot gate a session we cannot bind to an inbox — pass through
+    // (only the SPA and e2e bodies carry email; other clients keep working)
+    return new NextResponse(answerText, {
+      status: res.status,
+      headers: { "content-type": contentType },
+    });
+  }
+  try {
+    const challenge = await startOtpChallenge({
+      email,
+      purpose: route === "auth/register" ? "register" : "login",
+      kind: "upstream",
+      payload: answerText,
+      ip:
+        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        req.headers.get("x-real-ip") ||
+        null,
+      userAgent: req.headers.get("user-agent"),
+    });
+    return NextResponse.json({ otpRequired: true, ...challenge });
+  } catch (err) {
+    if (err instanceof OtpError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          message: err.message,
+          code: err.code,
+          ...(err.extra ? { details: err.extra, ...err.extra } : {}),
+        },
+        { status: err.status },
+      );
+    }
+    // unexpected failure — the requested behaviour is a HARD gate: never
+    // hand over a session the code path did not guard
+    console.error(`[v1/${route}] otp gate crashed:`, err);
+    return NextResponse.json(
+      {
+        error: "Verification is temporarily unavailable. Try again shortly.",
+        code: "otp_unavailable",
+      },
+      { status: 500 },
+    );
+  }
+}
+
 /** Website-mode anonymous forward: catalog etc., with tokens stripped. */
 async function forwardAnonymous(
   req: NextRequest,
@@ -341,7 +424,6 @@ async function forwardAnonymous(
     clearTimeout(timer);
   }
 }
-
 /**
  * Website-mode forward for the surfaces the upstream serves ONLY to signed-in
  * Liner accounts: edge/key, me/radio/*, tracks/:id/playback, upstream profile
@@ -1607,6 +1689,16 @@ async function handle(
   }
   if (route === "auth/verify") {
     return passthrough(req, `/v1/${route}${url.search}`, bodyBytes);
+  }
+  // EMAIL OTP GATE (owner order 2026-12-08): upstream accepted the password,
+  // but the session answer is VAULTED and a 6-digit code goes to the inbox —
+  // the client gets { otpRequired, challengeId, ... } and only /api/auth/otp/
+  // verify hands the real answer back. Registration takes the same gate.
+  if (
+    (route === "auth/login" || route === "auth/register") &&
+    req.method === "POST"
+  ) {
+    return upstreamAuthWithOtpGate(req, route, url.search, bodyBytes);
   }
   const forwarded = await forward(
     req,

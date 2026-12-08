@@ -29,6 +29,7 @@ import DeeplinkHandler from "./DeeplinkHandler";
 import EnvironmentWarning from "./EnvironmentWarning";
 import { ConnectionIssueModal } from "@/features/connectivity";
 import { HumanCheckNotice } from "@/features/human-check";
+import { OtpVerifyGate } from "@/features/auth/otp";
 import { useThemeCustomizationSync } from "@/features/settings";
 import { LikeBurstOverlay } from "@/features/player/ui/LikeBurst";
 import "./globals.css";
@@ -147,6 +148,7 @@ export default function App() {
                   <EnvironmentWarning />
                   <ConnectionIssueModal />
                   <HumanCheckNotice />
+                  <OtpVerifyGate />
                   <AuthLock>
                     <AppRoutes />
                   </AuthLock>

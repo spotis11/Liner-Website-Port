@@ -443,6 +443,25 @@
       "login_successful": "Sesión iniciada con éxito",
       "account_created": "¡Cuenta creada con éxito!",
       "logged_in": "¡Sesión iniciada!"
+    },
+    "otp": {
+      "title": "Verificación del dispositivo",
+      "heading": "Correo electrónico",
+      "sent_line": "Acabamos de enviar tu código de autenticación por correo a {email}.",
+      "expires_line": "El código caduca a las {time}.",
+      "code_label": "Código de verificación",
+      "verify": "Verificar",
+      "verifying": "Verificando…",
+      "trouble_title": "¿Problemas para verificar por correo electrónico?",
+      "resend": "Reenviar el código de autenticación",
+      "resend_in": "Reenvío disponible en {seconds}s",
+      "spam_hint": "Consejo: ¿no llega? Revisa tu carpeta de spam — el correo puede tardar unos minutos.",
+      "back": "Volver al inicio de sesión",
+      "error_invalid": "Ese código no es correcto.",
+      "error_expired": "El código ha caducado. Vuelve a iniciar sesión para recibir otro.",
+      "error_too_many": "Demasiados códigos erróneos. Vuelve a iniciar sesión para empezar de nuevo.",
+      "error_send_failed": "No pudimos enviarte el código ahora mismo. Vuelve a intentarlo en unos minutos.",
+      "attempts_left": "Quedan {attempts} intentos."
     }
   },
   "player": {

@@ -171,6 +171,24 @@ const SCHEMA_DDL: string[] = [
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "EmailLog_type_refKey_key" ON "EmailLog"("type", "refKey")`,
   `CREATE INDEX IF NOT EXISTS "EmailLog_createdAt_idx" ON "EmailLog"("createdAt")`,
+  // --- email one-time-code gate (sign-in / registration, owner order 2026-12-08) ---
+  `CREATE TABLE IF NOT EXISTS "EmailOtp" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "email" TEXT NOT NULL,
+  "purpose" TEXT NOT NULL,
+  "kind" TEXT NOT NULL DEFAULT 'website',
+  "codeHash" TEXT NOT NULL,
+  "attempts" INTEGER NOT NULL DEFAULT 0,
+  "payload" TEXT NOT NULL,
+  "ip" TEXT,
+  "expiresAt" DATETIME NOT NULL,
+  "consumedAt" DATETIME,
+  "lastSentAt" DATETIME NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+  `CREATE INDEX IF NOT EXISTS "EmailOtp_email_purpose_idx" ON "EmailOtp"("email", "purpose")`,
+  `CREATE INDEX IF NOT EXISTS "EmailOtp_ip_createdAt_idx" ON "EmailOtp"("ip", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "EmailOtp_expiresAt_idx" ON "EmailOtp"("expiresAt")`,
   // --- website-port accounts (our own auth, upstream-independent) ---
   `CREATE TABLE IF NOT EXISTS "Account" (
   "id" TEXT NOT NULL PRIMARY KEY,

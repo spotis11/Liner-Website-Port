@@ -7,6 +7,7 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
+import { OtpError, startOtpChallenge } from "@/lib/otp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,17 +29,52 @@ export async function POST(req: NextRequest) {
       displayName: String(body.displayName ?? ""),
       userAgent: req.headers.get("user-agent"),
     });
-    const response = NextResponse.json({
+    const answerBody = {
       recoveryToken: await recoveryTokenFor(account.id),
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
-    });
-    issueWebsiteOwnerCookie(response, account.id, account.username);
-    scheduleDbMirror();
-    return response;
+    };
+    // EMAIL OTP GATE (owner order 2026-12-08): registration is only finished
+    // once the emailed 6-digit code is verified — the session stays vaulted
+    // until /api/auth/otp/verify releases it.
+    try {
+      const challenge = await startOtpChallenge({
+        email: account.email ?? "",
+        purpose: "register",
+        kind: "website",
+        payload: JSON.stringify(answerBody),
+        ip:
+          req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          req.headers.get("x-real-ip") ||
+          null,
+        userAgent: req.headers.get("user-agent"),
+      });
+      return NextResponse.json({ otpRequired: true, ...challenge });
+    } catch (otpError) {
+      if (otpError instanceof OtpError) throw otpError;
+      console.error("[auth/register] otp gate crashed:", otpError);
+      return NextResponse.json(
+        {
+          error: "Verification is temporarily unavailable. Try again shortly.",
+          code: "otp_unavailable",
+        },
+        { status: 500 },
+      );
+    }
   } catch (error) {
+    if (error instanceof OtpError) {
+      return NextResponse.json(
+        {
+        error: error.message,
+        message: error.message,
+        code: error.code,
+        ...(error.extra ? { details: error.extra, ...error.extra } : {}),
+      },
+        { status: error.status },
+      );
+    }
     if (error instanceof WebsiteAuthError) {
       return NextResponse.json(
         { error: error.message, code: error.code },

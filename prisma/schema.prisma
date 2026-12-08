@@ -169,6 +169,34 @@ model EmailLog {
   @@index([createdAt])
 }
 
+// Email one-time-code gate for sign-in / registration (owner order
+// 2026-12-08: the site must not hand over a session until the code from the
+// user's email is verified). One live challenge per (email, purpose):
+//  - codeHash  — sha256 of the 6-digit code, never the code itself
+//  - payload   — the vaulted session answer (upstream/website login body),
+//                AES-256-GCM sealed with the SystemKey otp_vault_key
+//  - attempts  — wrong entries; 5 kills the challenge
+//  - expiresAt / consumedAt / lastSentAt — 10-minute TTL ("works once, for
+//    10 minutes"), single-use, 60 s resend cooldown
+model EmailOtp {
+  id         String    @id @default(cuid())
+  email      String
+  purpose    String
+  kind       String    @default("website")
+  codeHash   String
+  attempts   Int       @default(0)
+  payload    String
+  ip         String?
+  expiresAt  DateTime
+  consumedAt DateTime?
+  lastSentAt DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([email, purpose])
+  @@index([ip, createdAt])
+  @@index([expiresAt])
+}
+
 // ---------------------------------------------------------------------------
 // Website-port accounts — OUR OWN login system, upstream-independent.
 // Rows live in db/custom.db under /home/z/my-project, which survives sandbox

@@ -4,8 +4,11 @@ import {
   WelcomeEmailInput,
   LINER_APPEAL_EMAIL,
   MAIL_FROM,
+  MAIL_PUBLIC_BASE_URL,
   renderBannedEmail,
+  renderOtpEmail,
   renderWelcomeEmail,
+  OtpEmailKind,
 } from "@/lib/emailTemplates";
 
 /**
@@ -68,12 +71,15 @@ export interface MailContent {
   text: string;
   /** Set on ban mail so appeals land in the owner's human inbox. */
   replyTo?: string;
+  /** Override the sender identity (OTP codes send from the SMTP user). */
+  from?: string;
 }
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const SEND_TIMEOUT_MS = 12_000;
 
 async function sendViaResend(mail: MailContent, apiKey: string): Promise<SendResult> {
+  const from = mail.from?.trim() || MAIL_FROM;
   const call = (): Promise<Response> =>
     fetch(RESEND_ENDPOINT, {
       method: "POST",
@@ -82,7 +88,7 @@ async function sendViaResend(mail: MailContent, apiKey: string): Promise<SendRes
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        from: MAIL_FROM,
+        from,
         to: [mail.to.trim()],
         subject: mail.subject,
         html: mail.html,
@@ -129,9 +135,27 @@ type SmtpTransporter = {
 
 let smtpTransport: SmtpTransporter | null = null;
 
-function smtpConfigured(): boolean {
+/**
+ * Host resolution: SMTP_HOST when set; otherwise infer from the SMTP user —
+ * running.sh carries SMTP_USER/SMTP_PASS (the owner's Gmail system account)
+ * without SMTP_HOST, and the OTP gate must still send from there.
+ */
+function smtpHostDefault(): string | null {
   const host = process.env.SMTP_HOST?.trim();
-  const port = Number(process.env.SMTP_PORT?.trim() ?? "587");
+  if (host) return host;
+  const user = process.env.SMTP_USER?.trim().toLowerCase() ?? "";
+  if (user.endsWith("@gmail.com") || user.endsWith("@googlemail.com")) {
+    return "smtp.gmail.com";
+  }
+  if (user.endsWith("@proton.me") || user.endsWith("@protonmail.com")) {
+    return "smtp.protonmail.ch";
+  }
+  return null;
+}
+
+function smtpConfigured(): boolean {
+  const host = smtpHostDefault();
+  const port = Number(process.env.SMTP_PORT?.trim() ?? "465");
   return Boolean(host && Number.isFinite(port) && port > 0);
 }
 
@@ -139,9 +163,9 @@ async function getSmtpTransport(): Promise<SmtpTransporter | null> {
   if (!smtpConfigured()) return null;
   if (smtpTransport) return smtpTransport;
   const nodemailer = (await import("nodemailer")).default;
-  const port = Number(process.env.SMTP_PORT?.trim() ?? "587");
+  const port = Number(process.env.SMTP_PORT?.trim() ?? "465");
   smtpTransport = nodemailer.createTransport({
-    host: process.env.SMTP_HOST!.trim(),
+    host: smtpHostDefault()!,
     port,
     secure: port === 465,
     auth:
@@ -163,7 +187,7 @@ async function sendViaSmtp(mail: MailContent): Promise<SendResult> {
     const transport = await getSmtpTransport();
     if (!transport) return { ok: false, provider: "smtp", error: "not_configured" };
     const info = await transport.sendMail({
-      from: MAIL_FROM,
+      from: mail.from?.trim() || MAIL_FROM,
       to: mail.to.trim(),
       subject: mail.subject,
       html: mail.html,
@@ -394,6 +418,45 @@ export async function deliverBannedEmail(
     text: content.text,
     replyTo: LINER_APPEAL_EMAIL,
   });
+}
+
+/**
+ * Send the one-time-code mail for the sign-in / registration gate.
+ *
+ * Unlike welcome/ban mail there is NO dedupe contract here — every code is a
+ * fresh, single-use secret, and the EmailOtp row (cooldown + TTL + attempt
+ * cap) is what bounds the send rate, not the EmailLog. Delivered from the
+ * owner's system identity (linersystem2026@gmail.com via SMTP_USER — see
+ * OTP_MAIL_FROM). Never throws; the caller turns a non-ok result into the
+ * hard-gate CODE_SEND_FAILED answer.
+ */
+export async function sendOtpEmail(input: {
+  email: string;
+  code: string;
+  purpose: OtpEmailKind;
+  minutes: number;
+}): Promise<SendResult> {
+  try {
+    const content = renderOtpEmail({
+      code: input.code,
+      kind: input.purpose,
+      minutes: input.minutes,
+    });
+    const result = await sendEmail({
+      to: input.email,
+      subject: content.subject,
+      html: content.html,
+      text: content.text,
+      from: content.from,
+    });
+    if (!result.ok) {
+      console.warn(`[otp] mail send failed: ${result.error}`);
+    }
+    return result;
+  } catch (err) {
+    console.warn("[otp] mail delivery crashed:", err);
+    return { ok: false, error: "send_failed" };
+  }
 }
 
 /**
