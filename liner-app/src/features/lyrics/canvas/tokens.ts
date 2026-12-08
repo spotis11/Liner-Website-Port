@@ -3,6 +3,36 @@ import type { LyricToken } from "./types";
 
 const LINE_SYNCED_DELAY_MS = 50;
 const SPACE = /^\s+$/u;
+// scripts written without spaces between words: every character is a syllable,
+// so a whole line must not light up as one token
+const SYLLABIC =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Split one whitespace-free chunk into syllable tokens.
+ *  Space-free scripts (CJK) get one token per character; every other chunk
+ *  stays whole so Latin words keep their shape. Punctuation rides with the
+ *  syllable beside it so it never eats a timing slice of its own. */
+export function splitSyllables(chunk: string): string[] {
+  if (!SYLLABIC.test(chunk)) return [chunk];
+  const units: string[] = [];
+  let prefix = "";
+  for (const { segment } of GRAPHEMES.segment(chunk)) {
+    if (SYLLABIC.test(segment)) {
+      units.push(prefix + segment);
+      prefix = "";
+    } else if (units.length > 0) {
+      units[units.length - 1] += segment;
+    } else {
+      prefix += segment;
+    }
+  }
+  if (prefix) {
+    if (units.length > 0) units[units.length - 1] += prefix;
+    else units.push(prefix);
+  }
+  return units;
+}
 
 export interface WordGroup {
   background: boolean;
@@ -12,7 +42,9 @@ export interface WordGroup {
 export type LineItem = WordGroup | LyricToken;
 
 function splitPart(part: LyricPart): LyricToken[] {
-  const chunks = part.words.match(/\s+|\S+/gu) ?? [];
+  const chunks = (part.words.match(/\s+|\S+/gu) ?? []).flatMap((chunk) =>
+    SPACE.test(chunk) ? [chunk] : splitSyllables(chunk),
+  );
   const letters = chunks
     .filter((chunk) => !SPACE.test(chunk))
     .reduce((total, chunk) => total + chunk.length, 0);

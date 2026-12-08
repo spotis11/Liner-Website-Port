@@ -87,7 +87,7 @@ describe("useLyricsSyncAvailable", () => {
     expect(captured).toBe(true); // the words never move — the pill must show
   });
 
-  it("hides when the parsed lines really carry timing", () => {
+  it("shows for line-level timing (no word parts)", () => {
     setTrack();
     useLyricsStore.setState({
       braccatoLyrics: [
@@ -100,7 +100,7 @@ describe("useLyricsSyncAvailable", () => {
       ],
     });
     act(() => root.render(<Probe />));
-    expect(captured).toBe(false);
+    expect(captured).toBe(true); // a line glow is not syllable sync — offer the engine
   });
 
   it("hides on word-level timing even with untimed line starts", () => {

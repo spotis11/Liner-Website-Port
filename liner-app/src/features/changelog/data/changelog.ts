@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.1",
+    date: "2026-12-08",
+    title: "Every lyrics sheet lights up syllable by syllable",
+    entries: [
+      {
+        type: "fixed",
+        text: "Syllable sync for lyrics without spaces between words. Korean, Japanese and Chinese lines were lit as one block because the canvas had no syllable boundaries to animate; each character is now its own timed token, so the highlight walks the line one syllable at a time.",
+      },
+      {
+        type: "fixed",
+        text: "Liner Sync now shows up on line-synced sheets too, not only on untimed ones. A sheet that already glows line by line can still be upgraded to word timing, and the pill stays hidden only when the loaded lyrics already carry real word parts.",
+      },
+      {
+        type: "fixed",
+        text: "The sync engine keeps Evi's word start times. Every word of a line used to share the line's start, so a synced line lit all at once; each word now carries its own start offset.",
+      },
+    ],
+  },
+  {
     version: "2.6.0",
     date: "2026-12-08",
     title: "Romanize lyrics — and the update popup works again",
