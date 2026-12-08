@@ -215,6 +215,13 @@ export function LyricsSyncButton() {
             if (pollAnswer.status === "synced" && applyAnswer(pollAnswer, runId)) {
               return;
             }
+            // the engine only says not_found when Evi has nothing queued or
+            // timed AND LRCLIB came up empty — waiting longer won't help
+            if (pollAnswer.status === "not_found") {
+              stopPolling();
+              if (runId === runIdRef.current) setState("none");
+              return;
+            }
           } catch {
             // transient network hiccup — keep polling
           }

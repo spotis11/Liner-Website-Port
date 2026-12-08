@@ -281,8 +281,12 @@ async function engine(
         return found;
       }
     }
-    // 2) nothing synced there yet — queue Evi's own sync job (needs the
-    //    owner's session; the workers fill the catalog asynchronously)
+    // 2) nothing synced there yet — if Evi's own workers are already on it
+    //    (a previous queue call), report the job instead of double-queuing
+    const syncStatus = answer?.sync?.status ?? "";
+    if (syncStatus === "queued" || syncStatus === "processing" || syncStatus === "pending") {
+      return { status: "queued", song: { title: lookupTitle, artist: lookupArtist } };
+    }
     const canQueue = allowQueue && Boolean(song.id) && Boolean(process.env.EVI_SESSION);
     if (canQueue) {
       const queued = await fetchJson<{ sync?: { status?: string; position?: number } }>(
