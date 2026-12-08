@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.2",
+    date: "2026-12-08",
+    title: "Romanize works on Russian lyrics again",
+    entries: [
+      {
+        type: "fixed",
+        text: "Russian (and Ukrainian, Serbian and the rest of Cyrillic) lyrics romanize even when the AI translator is unreachable. The server now falls back to a fixed Cyrillic transliteration table instead of returning nothing, so Russian lines get their Latin transcription under the original words. The romanized row still sits under the line, under the translation when both are on.",
+      },
+    ],
+  },
+  {
     version: "2.6.1",
     date: "2026-12-08",
     title: "Every lyrics sheet lights up syllable by syllable",

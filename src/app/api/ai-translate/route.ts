@@ -13,6 +13,7 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { maintenanceGate } from "@/lib/maintenance";
 import { getZai } from "@/lib/zaiClient";
+import { hasNonLatinLetters, transliterateCyrillic } from "@/lib/romanize";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -554,41 +555,34 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const translatedAny = translated.some((value) => value !== null);
-  if (!translatedAny) {
-    return Response.json(
-      {
-        error: `Translation failed — ${
-          relayError ??
-          firstSdkError ??
-          "translators unavailable"
-        }`,
-      },
-      { status: 502 },
-    );
-  }
+  // Last resort for romanize: a fixed Cyrillic letter table. Russian,
+  // Ukrainian, Serbian… lyrics must romanize even when every LLM hop is
+  // unreachable (running.sh resets the platform LLM endpoint and the relay
+  // deployment can be down) — and a model answer that is still Cyrillic is
+  // no romanization at all, so the table wins over it too.
+  const cyrillicFallback =
+    targetLang === ROMANIZE_LANG
+      ? lines.map((line) => transliterateCyrillic(line))
+      : null;
+  const delivered = (index: number): string | null => {
+    const value = translated[index];
+    const fallback = cyrillicFallback?.[index] ?? null;
+    if (fallback && (!value || hasNonLatinLetters(value))) return fallback;
+    return typeof value === "string" && value.trim() ? value : null;
+  };
 
-  // Romanize: a line no hop delivered comes back UNCHANGED by the align step
-  // below — but an unchanged non-Latin line is not a romanization at all, it
-  // would render as a duplicate of the original. When the LLM/relay path
-  // delivered nothing real, fail the request outright so the client retries
-  // later instead of caching garbage.
-  if (targetLang === ROMANIZE_LANG && translated.every((value) => value === null)) {
+  if (!lines.some((_, index) => delivered(index) !== null)) {
+    const reason = relayError ?? firstSdkError ?? "translators unavailable";
     return Response.json(
       {
-        error: `Romanization failed — ${
-          relayError ?? firstSdkError ?? "translators unavailable"
-        }`,
+        error: `${targetLang === ROMANIZE_LANG ? "Romanization" : "Translation"} failed — ${reason}`,
       },
       { status: 502 },
     );
   }
 
   // align 1:1 — any line no translator delivered comes back unchanged
-  const aligned = lines.map((line, index) => {
-    const value = translated[index];
-    return typeof value === "string" && value.trim() ? value : line;
-  });
+  const aligned = lines.map((line, index) => delivered(index) ?? line);
 
   resultCache.set(cacheKey, aligned);
   if (resultCache.size > RESULT_CACHE_MAX) {
