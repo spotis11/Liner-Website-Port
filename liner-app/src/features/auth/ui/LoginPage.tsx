@@ -90,6 +90,8 @@ export default function LoginPage() {
     if (code === "server_unavailable")
       return t("login.errors.server_unavailable");
     if (code === "server_error") return t("login.errors.server_error");
+    if (code === "code_send_failed")
+      return t("login.errors.code_send_failed");
     if (code === "invalid_credentials")
       return t("login.errors.invalid_credentials");
     if (code === "email_already_used")

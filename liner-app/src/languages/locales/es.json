@@ -437,7 +437,8 @@
       "registration_failed": "Error en el registro: {status}",
       "verification_canceled": "Verificación cancelada.",
       "human_check_cancelled": "Completa la verificación humana para continuar.",
-      "human_check_failed": "La verificación humana no se completó. Por favor, inténtalo de nuevo."
+      "human_check_failed": "La verificación humana no se completó. Por favor, inténtalo de nuevo.",
+      "code_send_failed": "Liner no pudo enviarte el código de verificación por correo, así que el inicio de sesión está en pausa ahora mismo. Inténtalo de nuevo en unos minutos — Discord, Google e Invitado siguen funcionando."
     },
     "toasts": {
       "login_successful": "Sesión iniciada con éxito",

@@ -389,7 +389,8 @@
       "account_not_found": "Conta não encontrada ou sessão expirada. Tente se registrar.",
       "failed_start_auth": "Falha ao iniciar a autenticação do Telegram",
       "registration_failed": "Falha no registro: {status}",
-      "verification_canceled": "Verificação cancelada."
+      "verification_canceled": "Verificação cancelada.",
+      "code_send_failed": "A Liner não conseguiu enviar seu código de verificação por e-mail, então o login está pausado no momento. Tente novamente em alguns minutos — Discord, Google e Convidado seguem funcionando."
     },
     "toasts": {
       "login_successful": "Login bem-sucedido",

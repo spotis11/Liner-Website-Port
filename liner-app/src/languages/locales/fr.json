@@ -439,7 +439,8 @@
       "registration_failed": "Échec de l'inscription : {status}",
       "verification_canceled": "Vérification annulée.",
       "human_check_cancelled": "Termine la vérification de sécurité pour continuer.",
-      "human_check_failed": "La vérification de sécurité n'a pas abouti. Réessaie."
+      "human_check_failed": "La vérification de sécurité n'a pas abouti. Réessaie.",
+      "code_send_failed": "Liner n'a pas pu envoyer votre code de vérification par e-mail : la connexion est donc en pause pour le moment. Réessayez dans quelques minutes — Discord, Google et Invité fonctionnent toujours."
     },
     "toasts": {
       "login_successful": "Connexion réussie",

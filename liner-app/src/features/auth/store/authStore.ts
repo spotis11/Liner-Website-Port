@@ -304,6 +304,9 @@ export function getAuthErrorCode(error: unknown): string {
   if (error instanceof HumanCheckCancelledError) return "human_check_cancelled";
   if (!(error instanceof ApiError)) return "server_unavailable";
   if (error.status === 0) return "server_unavailable";
+  // the OTP gate's honest block: the mail transport failed, so sign-in is
+  // paused — not a generic server outage, say so instead of a 5xx blanket
+  if (error.code === "CODE_SEND_FAILED") return "code_send_failed";
   // 5xx and cloudflare 52x: the server is down, not the user's input or connection
   if (error.status >= 500) return "server_error";
   // website-port backend codes (Discord-only accounts, guest handoffs, …)
@@ -323,6 +326,8 @@ export function getAuthErrorCode(error: unknown): string {
 
 export function authErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "Unable to reach the server.";
+  if (error.code === "CODE_SEND_FAILED")
+    return "Liner couldn't email your verification code, so sign-in is paused right now. Please try again in a few minutes.";
   if (error.code === "DISCORD_ONLY")
     return "That account was created with Discord — use the Continue with Discord button to sign in.";
   if (error.code === "INVALID_CREDENTIALS")

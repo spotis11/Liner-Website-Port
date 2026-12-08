@@ -441,7 +441,8 @@
       "registration_failed": "Registration failed: {status}",
       "verification_canceled": "Verification canceled.",
       "human_check_cancelled": "Finish the human check to continue.",
-      "human_check_failed": "The human check didn't go through. Please try again."
+      "human_check_failed": "The human check didn't go through. Please try again.",
+      "code_send_failed": "Liner couldn't email your verification code, so sign-in is paused right now. Please try again in a few minutes — Discord, Google and Guest sign-ins still work."
     },
     "toasts": {
       "login_successful": "Login successful",
