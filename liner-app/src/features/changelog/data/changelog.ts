@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.5.1",
+    date: "2026-12-08",
+    title: "Lyrics won't sync? Sync them — powered by Evi",
+    entries: [
+      {
+        type: "added",
+        text: "A new Sync lyrics button appears in the fullscreen player's notch — and only when the loaded lyrics carry no timing. One click asks the new sync engine to find timed lyrics for exactly this track: it reads Evi's catalog (the native app's own lyrics service, word-level timings included) and falls back to LRCLIB's volunteer-synced database, converting whatever it finds into the format the player already renders.",
+      },
+      {
+        type: "added",
+        text: "When nobody has synced the track yet, the engine queues a real sync job on Evi's own workers (the site stays connected to the owner's Evi account server-side) and quietly polls until the timing lands — the same “Synced by Evi” flow the native app shows. The synced result is remembered in the lyrics cache, so the next play of the track opens timed right away.",
+      },
+    ],
+  },
+  {
     version: "2.5.0",
     date: "2026-12-08",
     title: "A code from your email guards every sign-in",

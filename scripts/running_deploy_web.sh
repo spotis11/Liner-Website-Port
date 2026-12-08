@@ -128,6 +128,8 @@ for line in open("/home/z/my-project/.env"):
 keys = ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DB_MIRROR_EXPORT_KEY",
         "LINER_UPSTREAM_BASE",
         "LINER_SERVICE_EMAIL", "LINER_SERVICE_PASS", "SMTP_USER", "SMTP_PASS",
+        # evi.wtf session cookie (aural_session) for the lyrics-sync engine
+        "EVI_SESSION",
         # admin-gate bootstrap secret (announcements/moderation on this host
         # cannot verify Liner tokens — the upstream WAF blocks datacenter
         # egress; the owner pastes this value once in the announcement tab)
