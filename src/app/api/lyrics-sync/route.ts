@@ -131,10 +131,7 @@ function lineText(line: EviLine): string {
   return "";
 }
 
-/** Evi's word-timed lines -> Musixmatch richsync JSON the SPA parser eats.
- *  Token starts ride along as `o` (absolute seconds): without them every word
- *  of a line shares the line's start and the canvas lights the whole line at
- *  once instead of word by word. */
+/** Evi's word-timed lines -> Musixmatch richsync JSON the SPA parser eats. */
 function eviLinesToRichsync(lines: EviLine[]): string | null {
   const usable = lines.filter((l) => lineText(l));
   if (usable.length === 0) return null;
@@ -142,26 +139,28 @@ function eviLinesToRichsync(lines: EviLine[]): string | null {
     const startMs = line.startTime ?? 0;
     const endMs =
       line.endTime ?? usable[i + 1]?.startTime ?? startMs + 5000;
-    const words = (line.words ?? [])
-      .map((w) => ({ text: w.word ?? "", start: w.startTime }))
-      .filter((w) => w.text.length > 0);
-    const tokens =
-      words.length > 0 ? words : [{ text: lineText(line), start: undefined }];
-    const last = tokens.length - 1;
+    // each word keeps its OWN start: richsync's `o` is the per-token start in
+    // seconds (absolute; the SPA parser treats values below the line start as
+    // relative). Without it every word inherited the line's start and a
+    // synced line lit all at once.
+    const wordRows = line.words?.length
+      ? line.words
+          .map((w) => ({ word: w.word ?? "", start: w.startTime }))
+          .filter((w) => w.word.length > 0)
+      : [{ word: lineText(line), start: startMs }];
+    const tokens = wordRows.map((w, wi) => {
+      const text =
+        wi < wordRows.length - 1 && !/\s$/.test(w.word) ? w.word + " " : w.word;
+      const o =
+        typeof w.start === "number" && w.start > 0
+          ? Math.round(w.start) / 1000
+          : undefined;
+      return o === undefined ? { c: text } : { c: text, o };
+    });
     return {
       ts: Math.round(startMs) / 1000,
       te: Math.round(Math.max(endMs, startMs + 500)) / 1000,
-      l: tokens.map((word, wi) => {
-        const text =
-          wi < last && !/\s$/.test(word.text) ? word.text + " " : word.text;
-        // the parser reads o as absolute once it lands past the line start
-        const at = word.start;
-        const timed =
-          typeof at === "number" && Number.isFinite(at) && at > startMs;
-        return timed
-          ? { c: text, o: Math.round(at) / 1000 }
-          : { c: text };
-      }),
+      l: tokens,
     };
   });
   return JSON.stringify(out);

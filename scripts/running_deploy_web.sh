@@ -136,12 +136,11 @@ keys = ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DB_MIRROR_EXPORT_KEY",
         "ADMIN_GATE_SECRET"]
 out = {k: env[k] for k in keys if env.get(k)}
 out["DATABASE_URL"] = "file:/app/db/custom.db"
-# the sandbox relay: this container's egress resets on the LLM endpoint and
-# MyMemory blocks the datacenter IP, so /api/ai-translate forwards its
-# still-missing lines here (the sandbox reaches both). The route guards the
-# hop (x-liner-relay-hop header), so the relay deployment must NOT set this
-# variable or it would relay to itself.
-out["AI_TRANSLATE_RELAY_URL"] = "https://liner-music.space-z.ai/api/ai-translate"
+# The z.ai relay (liner-music.space-z.ai) is retired — the owner dropped that
+# path. The platform still carries the old AI_TRANSLATE_RELAY_URL value, so
+# the deploy writes an EMPTY string over it: the route treats an empty relay
+# URL as absent and stops wasting a failing hop on every romanize/translate.
+out["AI_TRANSLATE_RELAY_URL"] = ""
 print(json.dumps({"set": out}))
 PYEOF
 echo "variables set (names only):"

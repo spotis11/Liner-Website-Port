@@ -3,36 +3,6 @@ import type { LyricToken } from "./types";
 
 const LINE_SYNCED_DELAY_MS = 50;
 const SPACE = /^\s+$/u;
-// scripts written without spaces between words: every character is a syllable,
-// so a whole line must not light up as one token
-const SYLLABIC =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/** Split one whitespace-free chunk into syllable tokens.
- *  Space-free scripts (CJK) get one token per character; every other chunk
- *  stays whole so Latin words keep their shape. Punctuation rides with the
- *  syllable beside it so it never eats a timing slice of its own. */
-export function splitSyllables(chunk: string): string[] {
-  if (!SYLLABIC.test(chunk)) return [chunk];
-  const units: string[] = [];
-  let prefix = "";
-  for (const { segment } of GRAPHEMES.segment(chunk)) {
-    if (SYLLABIC.test(segment)) {
-      units.push(prefix + segment);
-      prefix = "";
-    } else if (units.length > 0) {
-      units[units.length - 1] += segment;
-    } else {
-      prefix += segment;
-    }
-  }
-  if (prefix) {
-    if (units.length > 0) units[units.length - 1] += prefix;
-    else units.push(prefix);
-  }
-  return units;
-}
 
 export interface WordGroup {
   background: boolean;
@@ -41,10 +11,47 @@ export interface WordGroup {
 
 export type LineItem = WordGroup | LyricToken;
 
-function splitPart(part: LyricPart): LyricToken[] {
-  const chunks = (part.words.match(/\s+|\S+/gu) ?? []).flatMap((chunk) =>
-    SPACE.test(chunk) ? [chunk] : splitSyllables(chunk),
+// CJK scripts write no spaces between words: a whole Korean/Japanese/Chinese
+// sentence matches /\S+/ as ONE chunk, so the highlight lit the entire line
+// at once. Runs of Hangul syllables, kana morae and Han ideographs are split
+// character by character — each character becomes its own timed token and
+// the glow walks the line one syllable at a time. Latin runs (romanized
+// sheets, mixed text) stay whole words.
+function isCjkChar(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return (
+    (code >= 0x1100 && code <= 0x11ff) || // Hangul Jamo
+    (code >= 0x3040 && code <= 0x30ff) || // Hiragana + Katakana
+    (code >= 0x3130 && code <= 0x318f) || // Hangul Compatibility Jamo
+    (code >= 0x3400 && code <= 0x4dbf) || // CJK Extension A
+    (code >= 0x4e00 && code <= 0x9fff) || // CJK Unified Ideographs
+    (code >= 0xa960 && code <= 0xa97f) || // Hangul Jamo Extended-A
+    (code >= 0xac00 && code <= 0xd7ff) || // Hangul Syllables + Extended-B
+    (code >= 0xf900 && code <= 0xfaff) // CJK Compatibility Ideographs
   );
+}
+
+function splitChunk(chunk: string): string[] {
+  if (SPACE.test(chunk)) return [chunk];
+  const atoms: string[] = [];
+  let latinRun = "";
+  for (const char of chunk) {
+    if (isCjkChar(char)) {
+      if (latinRun) {
+        atoms.push(latinRun);
+        latinRun = "";
+      }
+      atoms.push(char);
+    } else {
+      latinRun += char;
+    }
+  }
+  if (latinRun) atoms.push(latinRun);
+  return atoms;
+}
+
+function splitPart(part: LyricPart): LyricToken[] {
+  const chunks = (part.words.match(/\s+|\S+/gu) ?? []).flatMap(splitChunk);
   const letters = chunks
     .filter((chunk) => !SPACE.test(chunk))
     .reduce((total, chunk) => total + chunk.length, 0);
@@ -76,14 +83,14 @@ function splitPart(part: LyricPart): LyricToken[] {
 
 export function lineSyncedParts(text: string, startMs: number): LyricPart[] {
   let wordIndex = 0;
-  return (text.match(/\s+|\S+/gu) ?? []).map((chunk): LyricPart => {
-    const part = {
+  return (text.match(/\s+|\S+/gu) ?? []).flatMap((chunk): LyricPart[] => {
+    const parts = splitChunk(chunk).map((atom) => ({
       startTimeMs: startMs + wordIndex * LINE_SYNCED_DELAY_MS,
-      words: chunk,
+      words: atom,
       durationMs: 0,
-    };
-    if (!SPACE.test(chunk)) wordIndex += 1;
-    return part;
+    }));
+    if (!SPACE.test(chunk)) wordIndex += parts.length;
+    return parts;
   });
 }
 

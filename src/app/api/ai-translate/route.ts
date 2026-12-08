@@ -13,7 +13,10 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { maintenanceGate } from "@/lib/maintenance";
 import { getZai } from "@/lib/zaiClient";
-import { hasNonLatinLetters, transliterateCyrillic } from "@/lib/romanize";
+import {
+  isMostlyLatin,
+  transliterateLine,
+} from "@/lib/transliterate";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -536,6 +539,24 @@ export async function POST(request: NextRequest) {
       .filter((index) => index >= 0);
   }
 
+  // Fixed-table romanize fallback: when every AI hop failed, the per-script
+  // transliteration tables (Cyrillic, Hangul, Kana, Arabic, Han, Greek) still
+  // deliver real Latin text under the original words instead of a hard 502 —
+  // letter-by-letter quality under the AI's word-level output, but the
+  // Romanize row survives a translator outage (owner order: Russian romanize
+  // must work even when the translator is unreachable).
+  if (targetLang === ROMANIZE_LANG && missing.length > 0) {
+    for (const lineIndex of missing) {
+      const candidate = transliterateLine(lines[lineIndex]);
+      if (candidate.trim() && isMostlyLatin(candidate)) {
+        translated[lineIndex] = candidate;
+      }
+    }
+    missing = translated
+      .map((value, index) => (value === null ? index : -1))
+      .filter((index) => index >= 0);
+  }
+
   // Last-resort MyMemory fallback for whatever is STILL missing — per-line
   // machine translation, lower quality than the LLM, subject to a daily
   // free quota, but it keeps the feature alive when every LLM hop failed.
@@ -555,34 +576,41 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Last resort for romanize: a fixed Cyrillic letter table. Russian,
-  // Ukrainian, Serbian… lyrics must romanize even when every LLM hop is
-  // unreachable (running.sh resets the platform LLM endpoint and the relay
-  // deployment can be down) — and a model answer that is still Cyrillic is
-  // no romanization at all, so the table wins over it too.
-  const cyrillicFallback =
-    targetLang === ROMANIZE_LANG
-      ? lines.map((line) => transliterateCyrillic(line))
-      : null;
-  const delivered = (index: number): string | null => {
-    const value = translated[index];
-    const fallback = cyrillicFallback?.[index] ?? null;
-    if (fallback && (!value || hasNonLatinLetters(value))) return fallback;
-    return typeof value === "string" && value.trim() ? value : null;
-  };
-
-  if (!lines.some((_, index) => delivered(index) !== null)) {
-    const reason = relayError ?? firstSdkError ?? "translators unavailable";
+  const translatedAny = translated.some((value) => value !== null);
+  if (!translatedAny) {
     return Response.json(
       {
-        error: `${targetLang === ROMANIZE_LANG ? "Romanization" : "Translation"} failed — ${reason}`,
+        error: `Translation failed — ${
+          relayError ??
+          firstSdkError ??
+          "translators unavailable"
+        }`,
+      },
+      { status: 502 },
+    );
+  }
+
+  // Romanize: a line no hop delivered comes back UNCHANGED by the align step
+  // below — but an unchanged non-Latin line is not a romanization at all, it
+  // would render as a duplicate of the original. When the LLM/relay path
+  // delivered nothing real, fail the request outright so the client retries
+  // later instead of caching garbage.
+  if (targetLang === ROMANIZE_LANG && translated.every((value) => value === null)) {
+    return Response.json(
+      {
+        error: `Romanization failed — ${
+          relayError ?? firstSdkError ?? "translators unavailable"
+        }`,
       },
       { status: 502 },
     );
   }
 
   // align 1:1 — any line no translator delivered comes back unchanged
-  const aligned = lines.map((line, index) => delivered(index) ?? line);
+  const aligned = lines.map((line, index) => {
+    const value = translated[index];
+    return typeof value === "string" && value.trim() ? value : line;
+  });
 
   resultCache.set(cacheKey, aligned);
   if (resultCache.size > RESULT_CACHE_MAX) {

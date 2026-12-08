@@ -753,7 +753,7 @@ describe("LoginPage web-port sign-up notice", () => {
     }
   });
 
-  it("replaces the register form with the tryliner.fun notice", async () => {
+  it("shows the real register form — sign-up works on the web port", async () => {
     await act(async () => {
       root.render(<LoginPage />);
     });
@@ -765,12 +765,13 @@ describe("LoginPage web-port sign-up notice", () => {
       createAccBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(container.textContent).toContain("You can't create an account here");
-    const link = container.querySelector("a");
-    expect(link?.getAttribute("href")).toBe("https://tryliner.fun");
-    // no register form on the web port — Discord and Guest still work
-    expect(container.querySelector("#auth-email")).toBeNull();
-    expect(container.querySelector("#auth-confirm")).toBeNull();
+    // since real sign-up returned (v2.4.0) the web port registers accounts
+    // directly: email + password + confirm + the provider row stay available
+    expect(container.textContent).not.toContain(
+      "You can't create an account here",
+    );
+    expect(container.querySelector("#auth-email")).not.toBeNull();
+    expect(container.querySelector("#auth-confirm")).not.toBeNull();
     expect(container.textContent).toContain("Discord");
     expect(container.textContent).toContain("Guest");
   });

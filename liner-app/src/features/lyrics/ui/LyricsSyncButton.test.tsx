@@ -87,7 +87,7 @@ describe("useLyricsSyncAvailable", () => {
     expect(captured).toBe(true); // the words never move — the pill must show
   });
 
-  it("shows for line-level timing (no word parts)", () => {
+  it("shows on line timing — the sheet can still be upgraded to word sync", () => {
     setTrack();
     useLyricsStore.setState({
       braccatoLyrics: [
@@ -100,7 +100,23 @@ describe("useLyricsSyncAvailable", () => {
       ],
     });
     act(() => root.render(<Probe />));
-    expect(captured).toBe(true); // a line glow is not syllable sync — offer the engine
+    expect(captured).toBe(true);
+  });
+
+  it("shows when a line is one whole timed block (not real word timing)", () => {
+    setTrack();
+    useLyricsStore.setState({
+      braccatoLyrics: [
+        {
+          startTimeMs: 0,
+          durationMs: 0,
+          words: "",
+          parts: [{ words: "Whole line timed", durationMs: 2500 }],
+        } as never,
+      ],
+    });
+    act(() => root.render(<Probe />));
+    expect(captured).toBe(true);
   });
 
   it("hides on word-level timing even with untimed line starts", () => {

@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.3",
+    date: "2026-12-08",
+    title: "Romanize survives a translator outage — every alphabet covered",
+    entries: [
+      {
+        type: "fixed",
+        text: "Korean, Japanese, Chinese and Arabic lyrics romanize even when the AI translator is unreachable. The server now carries fixed transliteration tables for every script Romanize promises — Cyrillic, Hangul, Kana, Arabic and per-character pinyin for Chinese — so a translator outage degrades to letter-by-letter Latin text instead of an error. The old z.ai relay hop is retired too: no more wasted seconds on a dead endpoint.",
+      },
+      {
+        type: "fixed",
+        text: "Syllable walking restored for CJK sheets on this build: Hangul syllables, kana morae and Chinese characters each carry their own slice of the line's timing, so the highlight moves one syllable at a time on Korean, Japanese and Chinese lyrics.",
+      },
+    ],
+  },
+  {
     version: "2.6.2",
     date: "2026-12-08",
     title: "Romanize works on Russian lyrics again",

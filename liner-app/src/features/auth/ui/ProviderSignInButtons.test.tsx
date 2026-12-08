@@ -5,6 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/shared/ui/Toast";
 import { ProviderSignInButtons } from "./ProviderSignInButtons";
 
+// the shared/ui barrel pulls StorageTab, whose top-level lottie-web import
+// touches a canvas the browserless test DOM does not provide — stub it out
+vi.mock("lottie-web", () => ({ default: {} }));
+vi.mock("lottie-web/build/player/lottie_light", () => ({
+  default: { loadAnimation: vi.fn(() => ({ destroy: vi.fn() })) },
+  useLottie: vi.fn(),
+}));
+
 // @ts-expect-error - act support flag in vitest browserless DOM environment
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,6 +49,7 @@ vi.mock("../hooks/useProviderSignIn", () => ({
 vi.mock("@/languages", () => {
   const strings: Record<string, string> = {
     "login.providers.or": "or",
+    "login.providers.google": "Google",
     "login.providers.waiting": "Finish signing in in your browser.",
     "login.providers.errors.cancelled": "Sign-in was cancelled in the browser",
     "common.cancel": "Cancel",
@@ -128,39 +137,23 @@ describe("ProviderSignInButtons", () => {
     });
   }
 
-  it("shows waiting state in a toast with cancel action instead of inline text", async () => {
+  it("shows the inline waiting text while the provider sign-in runs", async () => {
     await renderButtons(0);
     mockState.waitingFor = "google";
     await renderButtons(1);
 
-    const toastRoot = container.querySelector("[data-toast]");
-    expect(toastRoot?.textContent).toContain("Google");
-    expect(toastRoot?.textContent).toContain(
+    // the waiting hint is inline under the provider row (not a toast)
+    expect(container.textContent).toContain("Google");
+    expect(container.textContent).toContain(
       "Finish signing in in your browser.",
     );
-    expect(toastRoot?.textContent).toContain("Cancel");
-
-    const inlineCancel = Array.from(container.querySelectorAll("button")).find(
-      (btn) => !btn.closest("[data-toast]") && btn.textContent === "Cancel",
-    );
-    expect(inlineCancel).toBeUndefined();
-
-    const toastCancel = Array.from(
-      toastRoot?.querySelectorAll("button") ?? [],
-    ).find((btn) => btn.textContent?.includes("Cancel"));
-    expect(toastCancel).toBeDefined();
-
-    await act(async () => {
-      toastCancel?.click();
-    });
-    expect(mockCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("dismisses waiting toast and shows error toast when provider sign-in fails", async () => {
+  it("drops the waiting text and shows the error toast on failure", async () => {
     await renderButtons(0);
     mockState.waitingFor = "discord";
     await renderButtons(1);
-    expect(container.querySelector("[data-toast]")?.textContent).toContain(
+    expect(container.textContent).toContain(
       "Finish signing in in your browser.",
     );
 
@@ -168,8 +161,10 @@ describe("ProviderSignInButtons", () => {
     mockState.error = "cancelled";
     await renderButtons(2);
 
+    expect(container.textContent).not.toContain(
+      "Finish signing in in your browser.",
+    );
     const toastText = container.querySelector("[data-toast]")?.textContent;
-    expect(toastText).not.toContain("Finish signing in in your browser.");
     expect(toastText).toContain("Sign-in was cancelled in the browser");
   });
 });

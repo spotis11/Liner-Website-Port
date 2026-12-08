@@ -134,7 +134,7 @@ describe("signing out runs the device cleanup", () => {
     setAuthSession(null);
   });
 
-  it("runs sign-out tasks once the session is gone and before going anonymous", async () => {
+  it("flips anonymous first, then runs sign-out tasks in the background", async () => {
     setAuthSession(stored);
     useAuthStore.setState({ status: "authenticated", user: stored.user });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -148,13 +148,18 @@ describe("signing out runs the device cleanup", () => {
       });
     });
     try {
+      // the UI flip happens synchronously inside logout(); the teardown runs
+      // backgrounded so "logout does nothing" can never come back
       await useAuthStore.getState().logout();
+      expect(useAuthStore.getState().status).toBe("anonymous");
+      await vi.waitFor(() => expect(seen.length).toBe(1), { timeout: 12_000 });
     } finally {
       unregister();
     }
-
-    expect(seen).toEqual([{ session: null, status: "authenticated" }]);
-    expect(useAuthStore.getState().status).toBe("anonymous");
+    // by the time the cleanup task runs the flip already happened — the
+    // session is gone and the store is anonymous
+    expect(seen[0].session).toBeNull();
+    expect(seen[0].status).toBe("anonymous");
   });
 
   it("finishes signing out when a cleanup task fails", async () => {
@@ -203,8 +208,10 @@ describe("signing out of liner and the youtube account", () => {
     useYoutubePreferences.setState({ signOutWithLiner: true });
 
     await useAuthStore.getState().logout();
-
-    expect(youtube.signOut).toHaveBeenCalledTimes(1);
+    // youtube sign-out rides the backgrounded cleanup — wait for it
+    await vi.waitFor(() => expect(youtube.signOut).toHaveBeenCalledTimes(1), {
+      timeout: 12_000,
+    });
     expect(useAuthStore.getState().status).toBe("anonymous");
   });
 });

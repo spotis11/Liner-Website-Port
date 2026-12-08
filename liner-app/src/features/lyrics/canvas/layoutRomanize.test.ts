@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { layoutLines } from "./layoutLines";
 import { buildLines } from "./buildLines";
-import type { LyricsTypography, TextMeasure } from "./types";
+import type { LyricsTypography } from "./types";
+import type { TextMeasure } from "./textMeasure";
 
 const TYPE: LyricsTypography = {
   family: "Inter",
