@@ -112,6 +112,33 @@ const SYSTEM_PROMPT =
   "short enough to fit the song's rhythm. " +
   'Respond with ONLY a raw JSON array of translated strings, e.g. ["...", "..."]. No markdown fences, no explanations.';
 
+// Romanize task (targetLang === "romanize"): transliterate non-Latin scripts
+// (Arabic, Cyrillic, Hangul, Kana, Han, Thai, Hebrew, Devanagari, Greek…)
+// into singable Latin script WITHOUT translating — the reader follows the
+// original words by sound. MyMemory cannot do this, so romanize runs on the
+// LLM/relay path only (the MyMemory hop is skipped below).
+const ROMANIZE_LANG = "romanize";
+const ROMANIZE_SYSTEM_PROMPT =
+  "You are Liner AI, an expert lyric romanizer. The user message gives the " +
+  "song's title and artist when known, a read-only copy of the whole song, " +
+  "and then the lines you must romanize. Detect each line's script yourself " +
+  "(Arabic, Cyrillic, Greek, Hebrew, Hangul, Kana, Han, Thai, Devanagari or " +
+  "any other non-Latin writing system). " +
+  "HARD CONSTRAINTS: romanize ONLY the lines listed under 'Romanize these'. " +
+  "Return exactly that many items, same order, one romanized line per input " +
+  "line — never merge, split, skip, or add lines, never romanize the context " +
+  "copy. " +
+  "Romanization means writing the SAME words in Latin script — do NOT " +
+  "translate and do NOT change the language or the meaning. Arabic → standard " +
+  "Latin transliteration; Russian and other Cyrillic → BGN/PCGN-style " +
+  "transliteration; Korean → Revised Romanization; Japanese → Hepburn; " +
+  "Chinese → pinyin without tone marks; Thai, Hebrew, Devanagari, Greek → " +
+  "standard Latin transliteration. Write sentence-style capitalization that " +
+  "reads naturally, keep repeated chorus lines consistent, and keep proper " +
+  "nouns recognisable. A line that is already entirely Latin script passes " +
+  "through unchanged. " +
+  'Respond with ONLY a raw JSON array of romanized strings, e.g. ["...", "..."]. No markdown fences, no explanations.';
+
 interface ChunkArgs {
   slice: string[];
   allLines: string[];
@@ -144,12 +171,19 @@ function buildChunkMessages({
     hints.title || hints.artist
       ? `Song: ${hints.title ? `"${hints.title}"` : "unknown title"}${hints.artist ? ` by ${hints.artist}` : ""}.`
       : "Song: unknown.",
-    `Target language: ${targetLanguageName(targetLang)} (${targetLang}).`,
-    `Context, read-only (do NOT translate):\n${JSON.stringify(context)}`,
-    `Translate these ${slice.length} lines, in order, and return exactly ${slice.length} items:\n${JSON.stringify(slice)}`,
+    targetLang === ROMANIZE_LANG
+      ? "Task: romanize every given line into Latin script (transliteration, NOT translation)."
+      : `Target language: ${targetLanguageName(targetLang)} (${targetLang}).`,
+    `Context, read-only (do NOT ${targetLang === ROMANIZE_LANG ? "romanize" : "translate"}):\n${JSON.stringify(context)}`,
+    targetLang === ROMANIZE_LANG
+      ? `Romanize these ${slice.length} lines, in order, and return exactly ${slice.length} items:\n${JSON.stringify(slice)}`
+      : `Translate these ${slice.length} lines, in order, and return exactly ${slice.length} items:\n${JSON.stringify(slice)}`,
   ];
   return [
-    { role: "system", content: SYSTEM_PROMPT },
+    {
+      role: "system",
+      content: targetLang === ROMANIZE_LANG ? ROMANIZE_SYSTEM_PROMPT : SYSTEM_PROMPT,
+    },
     { role: "user", content: header.join("\n") },
   ];
 }
@@ -506,7 +540,9 @@ export async function POST(request: NextRequest) {
   // free quota, but it keeps the feature alive when every LLM hop failed.
   // translateOneLine throws on error banners (never returns one as text),
   // so a dead MyMemory leaves the slice untouched instead of poisoning it.
-  if (missing.length > 0) {
+  // Romanize skips it entirely: a per-line machine translator cannot
+  // transliterate, and "romanize" is not a language pair it accepts.
+  if (missing.length > 0 && targetLang !== ROMANIZE_LANG) {
     const slice = missing.map((index) => lines[index]);
     const viaMm = await translateViaMyMemory(slice, targetLang);
     if (viaMm) {
@@ -526,6 +562,22 @@ export async function POST(request: NextRequest) {
           relayError ??
           firstSdkError ??
           "translators unavailable"
+        }`,
+      },
+      { status: 502 },
+    );
+  }
+
+  // Romanize: a line no hop delivered comes back UNCHANGED by the align step
+  // below — but an unchanged non-Latin line is not a romanization at all, it
+  // would render as a duplicate of the original. When the LLM/relay path
+  // delivered nothing real, fail the request outright so the client retries
+  // later instead of caching garbage.
+  if (targetLang === ROMANIZE_LANG && translated.every((value) => value === null)) {
+    return Response.json(
+      {
+        error: `Romanization failed — ${
+          relayError ?? firstSdkError ?? "translators unavailable"
         }`,
       },
       { status: 502 },

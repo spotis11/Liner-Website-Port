@@ -43,6 +43,14 @@ export {
   type AiProviderId,
   type TranslationStatus,
 } from "./aiTranslate";
+// website port: Romanize — Latin-script transcription under lyrics written
+// in other alphabets (Arabic, Russian, Korean, Chinese…), on by default
+export {
+  useRomanizeStore,
+  useCanvasRomanizedLyrics,
+  useRomanizePrefetch,
+  romanizeCacheKey,
+} from "./romanize";
 export {
   LyricsCanvasRenderer,
   type LyricsClock,

@@ -32,6 +32,7 @@ function line(overrides: Partial<LyricLineModel> = {}): LyricLineModel {
     ],
     subtitle: "Bonjour le monde",
     subtitleMap: null,
+    romanized: null,
     ...overrides,
   };
 }

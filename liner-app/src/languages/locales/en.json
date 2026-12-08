@@ -1468,6 +1468,10 @@
       "cache_hint": "Translations are cached in this browser, so songs you replay show up instantly.",
       "cache_clear": "Clear cache ({count} lines)"
     },
+    "romanize": {
+      "title": "Romanize lyrics",
+      "description": "Show a Latin-script transcription under lyrics written in other alphabets — Arabic, Russian, Korean, Chinese and more."
+    },
     "audio_visualizer": {
       "title": "Sound visualizer",
       "description": "Live audio spectrum behind the fullscreen player — the real, post-effects output of the music, as bars or a wave.",

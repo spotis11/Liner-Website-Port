@@ -31,6 +31,12 @@ export interface LyricLineModel {
   subtitle: string | null;
   /** sung-word index per subtitle word; null when the subtitle is not aligned */
   subtitleMap: number[] | null;
+  /**
+   * Latin-script transcription of the original line (Romanize option) —
+   * rendered as its own row under the translation subtitle, so a Korean
+   * song can show the romanization AND the meaning at the same time.
+   */
+  romanized: string | null;
 }
 
 export interface LyricsModel {
@@ -60,6 +66,7 @@ export interface LineLayout {
   height: number;
   tokens: PlacedToken[];
   subtitle: PlacedText[];
+  romanized: PlacedText[];
 }
 
 export interface LyricsTypography {

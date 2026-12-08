@@ -9,6 +9,7 @@ import {
   type AudioOutputSnapshot,
 } from "@/features/player";
 import { useVisualizerStore, type VisualizerMode } from "@/features/visualizer";
+import { useRomanizeStore } from "@/features/lyrics";
 import Button from "@/shared/ui/Button";
 import HiddenRecommendationsDialog from "./HiddenRecommendationsDialog";
 import { MenuSelect, ToggleSwitch } from "@/shared/ui";
@@ -52,6 +53,10 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   );
   const visualizerMode = useVisualizerStore((state) => state.mode);
   const setVisualizerMode = useVisualizerStore((state) => state.setMode);
+  // Romanize lyrics — on by default (owner request): Latin transcription
+  // under lyrics written in other alphabets
+  const romanizeEnabled = useRomanizeStore((state) => state.enabled);
+  const setRomanizeEnabled = useRomanizeStore((state) => state.setEnabled);
   const canSelectOutput = mounted && supportsAudioOutputSelection();
 
   useEffect(() => {
@@ -142,6 +147,19 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
               { value: "bars", label: t("settings.audio_visualizer.bars") },
               { value: "wave", label: t("settings.audio_visualizer.wave") },
             ]}
+          />
+        }
+      />
+      <SettingRow
+        title={t("settings.romanize.title")}
+        description={t("settings.romanize.description")}
+        titleKey="settings.romanize.title"
+        descKey="settings.romanize.description"
+        searchQuery={searchQuery}
+        control={
+          <ToggleSwitch
+            checked={romanizeEnabled}
+            onChange={setRomanizeEnabled}
           />
         }
       />

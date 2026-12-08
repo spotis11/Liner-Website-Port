@@ -25,7 +25,18 @@ function hasTimedParts(lyrics: Lyric[]): boolean {
 }
 
 function subtitleOf(line: Lyric): string | null {
-  const text = line.translation?.text ?? line.romanization ?? null;
+  const text = line.translation?.text ?? null;
+  return text && text.trim() ? text.trim() : null;
+}
+
+// The Romanize row: a Latin-script transcription of the original line —
+// from the AI romanize cache (merged onto the Lyric by
+// useCanvasRomanizedLyrics) or straight from a provider that ships its own
+// romanization. Previously this data doubled as the subtitle when no
+// translation existed; it now always renders as its own row, so a
+// translation and the romanization can show together.
+function romanizedOf(line: Lyric): string | null {
+  const text = line.romanization ?? null;
   return text && text.trim() ? text.trim() : null;
 }
 
@@ -59,6 +70,7 @@ export function buildLines(lyrics: Lyric[]): LyricsModel {
       tokens: line.isInstrumental ? [] : tokenize(parts),
       subtitle: subtitleOf(line),
       subtitleMap: subtitleMapOf(line),
+      romanized: line.isInstrumental ? null : romanizedOf(line),
     };
   });
   return {

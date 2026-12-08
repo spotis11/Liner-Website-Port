@@ -51,6 +51,15 @@ type Release = {
 declare const __LINER_CLIENT_VERSION__: string;
 const CLIENT_VERSION: string =
   typeof __LINER_CLIENT_VERSION__ === "string" ? __LINER_CLIENT_VERSION__ : "";
+// content hash of this build's shell scripts (shim + fan-features + updater),
+// baked by build_beta_shell.sh — the same value version.json carries (the
+// deploy script hashes the staged copies). Two deploys can ship the same
+// version number with different code (bugfix rebuilds); the version string
+// alone can never see them, which is why the update popup "never worked"
+// for same-version deploys.
+declare const __LINER_CLIENT_BUILD__: string;
+const CLIENT_BUILD: string =
+  typeof __LINER_CLIENT_BUILD__ === "string" ? __LINER_CLIENT_BUILD__ : "";
 
 const MANIFEST_URL = "/liner/version.json";
 const CHANGELOG_URL = "/liner/fan/changelog.json";
@@ -91,39 +100,76 @@ function cmpVersions(a: string, b: string): number {
  * download flow (the only writer of liner_update_applied) never ran either.
  * Updates therefore applied silently and the ColorOS screens never showed.
  *
- * This detects that silent path: the client last ran a version OLDER than
- * the one it is running right now. Returns the version to greet ("" = none).
- * Recording happens on every call — the baseline for the next comparison.
+ * This detects that silent path: the client last ran something OLDER than
+ * what it is running right now — an older VERSION (cmpVersions) or, since
+ * same-version rebuilds exist, a different BUILD hash. Returns what landed
+ * (null = nothing to greet). Recording happens on every call — the baseline
+ * for the next comparison.
  */
-function silentUpdateVersion(): string {
-  if (!CLIENT_VERSION) return "";
-  let seen = "";
+function silentUpdateVersion(): {
+  version: string;
+  reason: "version" | "build";
+} | null {
+  if (!CLIENT_VERSION) return null;
+  let seenRaw: string | null = null;
   try {
-    seen = norm(localStorage.getItem(SEEN_KEY) ?? "");
+    seenRaw = localStorage.getItem(SEEN_KEY);
   } catch {
-    return ""; // storage unavailable — never nag on a maybe
+    return null; // storage unavailable — never nag on a maybe
+  }
+  // the baseline is {"version","build"} JSON since the build-aware detector;
+  // older clients stored a bare version string (no build — rebuilds of that
+  // era are invisible to this client, which is fine: version bumps still greet)
+  let seenVersion = "";
+  let seenBuild = "";
+  if (seenRaw) {
+    if (seenRaw.trim().startsWith("{")) {
+      try {
+        const parsed = JSON.parse(seenRaw) as { version?: string; build?: string };
+        seenVersion = norm(parsed.version ?? "");
+        seenBuild = norm(parsed.build ?? "");
+      } catch { /* corrupt JSON — treat as no baseline */ seenRaw = null; }
+    } else {
+      seenVersion = norm(seenRaw);
+    }
   }
   // seed from older traces of the same question (the acked what's-new or the
   // version an in-app download applied) so the first release with this
   // detection still greets clients that visited before it existed
-  if (!seen) {
+  if (!seenVersion) {
     try {
-      seen = norm(localStorage.getItem(ACK_KEY) ?? "");
+      seenVersion = norm(localStorage.getItem(ACK_KEY) ?? "");
     } catch { /* ignore */ }
   }
-  if (!seen) {
+  if (!seenVersion) {
     try {
       const applied = JSON.parse(
         localStorage.getItem(APPLIED_KEY) ?? "null",
       ) as { version?: string } | null;
-      seen = norm(applied?.version ?? "");
+      seenVersion = norm(applied?.version ?? "");
     } catch { /* ignore */ }
   }
   try {
-    localStorage.setItem(SEEN_KEY, CLIENT_VERSION);
+    localStorage.setItem(
+      SEEN_KEY,
+      JSON.stringify({ version: CLIENT_VERSION, build: CLIENT_BUILD }),
+    );
   } catch { /* private mode */ }
-  if (!seen) return ""; // first visit — a fresh install is not an update
-  return cmpVersions(CLIENT_VERSION, seen) > 0 ? CLIENT_VERSION : "";
+  if (!seenVersion) return null; // first visit — a fresh install is not an update
+  if (cmpVersions(CLIENT_VERSION, seenVersion) > 0) {
+    return { version: CLIENT_VERSION, reason: "version" };
+  }
+  // same version, different code — a silent rebuild; only trusted when BOTH
+  // sides know their build (legacy baselines carry no build)
+  if (
+    seenVersion === norm(CLIENT_VERSION) &&
+    seenBuild &&
+    CLIENT_BUILD &&
+    seenBuild !== CLIENT_BUILD
+  ) {
+    return { version: CLIENT_VERSION, reason: "build" };
+  }
+  return null;
 }
 const fmtBytes = (n: number): string =>
   n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
@@ -760,13 +806,22 @@ async function maybeShowWhatsNew(): Promise<void> {
     applied = null;
   }
   // why this boot may deserve the greeting: an in-app download applied
-  // exactly this version, or the shell silently landed a version the client
+  // exactly this version, or the shell silently landed something the client
   // has never run (network-first document — see silentUpdateVersion)
-  const version =
-    norm(applied?.version ?? "") === norm(CLIENT_VERSION)
-      ? norm(CLIENT_VERSION)
-      : silentUpdateVersion();
+  const appliedCurrent = norm(applied?.version ?? "") === norm(CLIENT_VERSION);
+  const silent = appliedCurrent ? null : silentUpdateVersion();
+  const version = appliedCurrent
+    ? norm(CLIENT_VERSION)
+    : (silent?.version ?? "");
   if (!version) return;
+  // a silent REBUILD of the same version always greets the boot it lands on
+  // (the baseline is re-recorded on read, so it shows exactly once) — even
+  // if that version was acknowledged before: new code deserves the note
+  if (!appliedCurrent && silent?.reason === "build") {
+    const data = await fetchChangelog();
+    renderWhatsNew(releaseFor(data, version), version);
+    return;
+  }
   let ack = "";
   try {
     ack = norm(localStorage.getItem(ACK_KEY) ?? "");

@@ -10,6 +10,7 @@ import {
   LyricsNotchControls,
   LinerSyncPill,
   useCanvasTranslatedLyrics,
+  useCanvasRomanizedLyrics,
 } from "@/features/lyrics";
 import { AnimatePresence, motion } from "framer-motion";
 import { PlayerUiElements } from "./PlayerUiElements";
@@ -100,6 +101,9 @@ export function FullscreenPlayer({
   // AI translations merged into the line models — the canvas draws them as
   // per-line subtitles, the same way upstream renders native translations
   const translatedLyrics = useCanvasTranslatedLyrics();
+  // Romanize merged on top of the translations — the canvas draws it as its
+  // own row under each line (playback settings, on by default)
+  const romanizedLyrics = useCanvasRomanizedLyrics(translatedLyrics);
 
   const [lyricsVisible, setLyricsVisible] = useState(readStoredLyricsVisible);
   const lyricsPulse = useRef(0);
@@ -251,8 +255,8 @@ export function FullscreenPlayer({
                 >
                   <CanvasLyricsView
                     lyrics={
-                      translatedLyrics.length > 0
-                        ? translatedLyrics
+                      romanizedLyrics.length > 0
+                        ? romanizedLyrics
                         : braccatoLyrics
                     }
                   />

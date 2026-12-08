@@ -184,13 +184,20 @@ rm -f "$STG/standalone/public/liner/liner-closed.js"
 # version.json — the manifest the shell's updater polls. Written into the
 # staged bundle at deploy time so it always describes EXACTLY this
 # deployment: the changelog version (same extractor as the Discord announce
-# and the shell's baked client version), the git build and the asset list
-# the client pre-downloads with a progress bar before the update applies.
-# No version.json → clients never see an update splash.
+# and the shell's baked client version), the shell BUILD id (same helper the
+# shell build baked into the updater — lets same-version rebuilds greet, the
+# git SHA could never: it does not exist yet when the shell is built) and
+# the asset list the client pre-downloads with a progress bar before the
+# update applies. No version.json → clients never see an update splash.
 DEPLOY_VER=$(node "$ROOT/scripts/last_changelog_json.cjs" 2>/dev/null | jq -r '.version' 2>/dev/null || true)
 [ -n "$DEPLOY_VER" ] || { echo "FATAL: no changelog version — the updater needs version.json (is liner-app/node_modules/typescript present?)" >&2; exit 1; }
 PUBLINER="$STG/standalone/public/liner"
-python3 - "$PUBLINER" "$DEPLOY_VER" "$(git -C "$ROOT" rev-parse --short HEAD)" <<'PYEOF'
+DEPLOY_BUILD_ID=$(bash "$ROOT/scripts/liner_build_id.sh" \
+  "$PUBLINER"/shim-*.js \
+  "$PUBLINER"/fan-features-*.js \
+  "$ROOT/liner-app/web-beta/updater.ts" \
+  "$PUBLINER/assets")
+python3 - "$PUBLINER" "$DEPLOY_VER" "$DEPLOY_BUILD_ID" <<'PYEOF'
 import datetime, json, os, sys
 pub, version, build = sys.argv[1], sys.argv[2], sys.argv[3]
 assets = []

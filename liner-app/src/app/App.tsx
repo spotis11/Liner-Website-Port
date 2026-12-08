@@ -22,7 +22,10 @@ import {
   useLastfmAuthCallback,
   useLastfmSync,
 } from "@/features/lastfm";
-import { useAiTranslatePrefetch } from "@/features/lyrics";
+import {
+  useAiTranslatePrefetch,
+  useRomanizePrefetch,
+} from "@/features/lyrics";
 import { installAiTranslateFanBridge } from "@/features/lyrics/aiTranslate/fanBridge";
 import { AppRoutes } from "./routes";
 import DeeplinkHandler from "./DeeplinkHandler";
@@ -108,6 +111,9 @@ function LastfmSync() {
 // website port: starts AI-translation requests the moment lyrics arrive
 function AiTranslatePrefetch() {
   useAiTranslatePrefetch();
+  // Romanize prefetch (Latin transcription of non-Latin lyrics) — same
+  // fire-on-lyrics-arrival contract as the translation prefetch above
+  useRomanizePrefetch();
   return null;
 }
 

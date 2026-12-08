@@ -20,16 +20,17 @@ export interface LayoutFrame extends BlockFrame {
   top: number;
 }
 
-function layoutSubtitle(
+function layoutSubtitleRows(
+  text: string,
   line: LyricLineModel,
   measure: TextMeasure,
   type: LyricsTypography,
   frame: LayoutFrame,
   top: number,
 ): { items: PlacedText[]; rows: number } {
-  if (!line.subtitle) return { items: [], rows: 0 };
+  if (!text) return { items: [], rows: 0 };
   const font = subtitleFont(type);
-  const chunks = line.subtitle.match(/\S+\s*/g) ?? [];
+  const chunks = text.match(/\S+\s*/g) ?? [];
   const runs: Run[] = chunks.map((chunk) => ({
     width: measure.width(font, chunk),
     inkWidth: measure.width(font, chunk.trimEnd()),
@@ -37,21 +38,21 @@ function layoutSubtitle(
   }));
   const placed = wrapRuns(runs, frame.width);
   const extents = rowExtents(runs, placed);
-  // the translation wraps, aligns and mirrors by ITS OWN script — a
-  // Filipino translation under an Arabic line stays left-to-right, an
-  // Arabic one under an English line mirrors right-to-left
-  const subtitleRtl = isRtl(line.subtitle ?? "");
-  const align = subtitleRtl && line.align === "start" ? "end" : line.align;
+  // a wrapped row (translation or romanization) aligns and mirrors by ITS
+  // OWN script — a Filipino translation under an Arabic line stays
+  // left-to-right, an Arabic one under an English line mirrors right-to-left
+  const rowRtl = isRtl(text);
+  const align = rowRtl && line.align === "start" ? "end" : line.align;
   const rowHeight = type.size * SUBTITLE_SCALE * 1.3;
   const items = placed.map((item): PlacedText => {
     const ink = runs[item.index].inkWidth;
     const rowWidth = extents[item.row];
-    const logical = subtitleRtl ? rowWidth - item.x - ink : item.x;
+    const logical = rowRtl ? rowWidth - item.x - ink : item.x;
     return {
       text: chunks[item.index].trimEnd(),
       x: frame.left + alignOffset(align, rowWidth, frame.width) + logical,
       baseline: top + item.row * rowHeight + rowHeight * 0.78,
-      rtl: subtitleRtl,
+      rtl: rowRtl,
     };
   });
   return { items, rows: extents.length };
@@ -89,7 +90,10 @@ function layoutSung(
   );
   const rows = main.rows + background.rows;
   const textBottom = type.paddingY + rows * type.lineHeight;
-  const subtitle = layoutSubtitle(
+  // two stacked secondary rows: the translation subtitle first, then the
+  // Romanize row (each present only when its text exists)
+  const subtitle = layoutSubtitleRows(
+    line.subtitle ?? "",
     line,
     measure,
     type,
@@ -100,12 +104,25 @@ function layoutSung(
     subtitle.rows > 0
       ? SUBTITLE_GAP + subtitle.rows * type.size * SUBTITLE_SCALE * 1.3
       : 0;
+  const romanized = layoutSubtitleRows(
+    line.romanized ?? "",
+    line,
+    measure,
+    type,
+    frame,
+    textBottom + subtitleHeight + SUBTITLE_GAP,
+  );
+  const romanizedHeight =
+    romanized.rows > 0
+      ? SUBTITLE_GAP + romanized.rows * type.size * SUBTITLE_SCALE * 1.3
+      : 0;
   return {
     line,
     top,
-    height: textBottom + subtitleHeight + type.paddingY,
+    height: textBottom + subtitleHeight + romanizedHeight + type.paddingY,
     tokens: [...main.tokens, ...background.tokens],
     subtitle: subtitle.items,
+    romanized: romanized.items,
   };
 }
 
@@ -124,6 +141,7 @@ export function layoutLines(
           height: type.paddingY * 2 + type.size,
           tokens: [],
           subtitle: [],
+          romanized: [],
         }
       : layoutSung(line, measure, type, frame, top);
     top += layout.height;

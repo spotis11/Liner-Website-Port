@@ -19,6 +19,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.0",
+    date: "2026-12-08",
+    title: "Romanize lyrics — and the update popup works again",
+    entries: [
+      {
+        type: "added",
+        text: "Romanize — a new Playback settings toggle, on by default. Lyrics written in other alphabets (Arabic, Russian, Korean, Chinese, Japanese and more) now carry a Latin-script transcription on its own row under the original line, so you can sing along by sound while the meaning stays one translation away. It uses the Liner AI engine, remembers every song it has romanized, and turns off with one switch.",
+      },
+      {
+        type: "fixed",
+        text: "The update popup actually pops now. Detection compared only the version string, and same-version rebuilds (like the Liner Sync button fix) shipped the same number with new code — the client saw “no change” and stayed quiet forever. The updater now carries a build identity too: every deploy, version bump or not, greets you with what changed.",
+      },
+    ],
+  },
+  {
     version: "2.5.2",
     date: "2026-12-08",
     title: "Liner Sync takes the corner — updates greet you again",

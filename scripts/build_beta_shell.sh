@@ -44,7 +44,13 @@ fi
 # script's version.json and Discord announce use — one source of truth.
 UPDATER_VER=$(node "$ROOT/scripts/last_changelog_json.cjs" 2>/dev/null | jq -r '.version' 2>/dev/null || true)
 [ -n "$UPDATER_VER" ] || { echo "FATAL: cannot bake the client version for the updater (last_changelog_json.cjs failed)" >&2; exit 1; }
-if ! npx --yes esbuild web-beta/updater.ts --bundle --format=iife --target=es2022 --minify "--define:__LINER_CLIENT_VERSION__=\"$UPDATER_VER\"" --outfile="$OUT/updater.js" 2>>/tmp/esbuild-fallback.log; then
+# the client BUILD identity (see scripts/liner_build_id.sh): shim + fan
+# bundles, the updater SOURCE and the renderer assets — the deploy script
+# computes the same value over the staged copies for version.json's "build",
+# so the updater can tell same-version rebuilds apart (the version string
+# alone made every bugfix deploy invisible to the update popup).
+CLIENT_BUILD=$(bash "$ROOT/scripts/liner_build_id.sh" "$OUT/shim.js" "$OUT/fan-features.js" "web-beta/updater.ts" "$BETA/dist/assets")
+if ! npx --yes esbuild web-beta/updater.ts --bundle --format=iife --target=es2022 --minify "--define:__LINER_CLIENT_VERSION__=\"$UPDATER_VER\"" "--define:__LINER_CLIENT_BUILD__=\"$CLIENT_BUILD\"" --outfile="$OUT/updater.js" 2>>/tmp/esbuild-fallback.log; then
   echo "FATAL: updater bundle failed" >&2
   exit 1
 fi
