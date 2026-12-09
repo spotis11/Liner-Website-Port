@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeftLine, MailSendLine } from "@mingcute/react";
+import { ArrowLeftLine, LockLine, MailSendLine } from "@mingcute/react";
 import Button from "@/shared/ui/Button";
 import TextInput from "@/shared/ui/TextInput";
 import logo from "@/assets/logo.svg";
@@ -46,6 +46,7 @@ export function OtpVerifyGate() {
 
   const [code, setCode] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const isTotp = challenge?.method === "totp";
 
   const resendIn = useSecondsUntil(resendAvailableAt);
   const expiryLabel = useMemo(() => {
@@ -148,15 +149,19 @@ export function OtpVerifyGate() {
                       "bg-fill text-text-primary",
                     )}
                   >
-                    <MailSendLine size={22} />
+                    {isTotp ? <LockLine size={22} /> : <MailSendLine size={22} />}
                   </span>
                   <h2 className="mt-[10px] text-[17px] font-[600] text-text-primary">
-                    {t("login.otp.heading")}
+                    {isTotp
+                      ? t("login.otp.totp_heading")
+                      : t("login.otp.heading")}
                   </h2>
                   <p className="mt-[8px] text-[13px] leading-[1.5] text-text-secondary">
-                    {t("login.otp.sent_line", {
-                      email: challenge.maskedEmail,
-                    })}{" "}
+                    {isTotp
+                      ? t("login.otp.totp_line")
+                      : t("login.otp.sent_line", {
+                          email: challenge.maskedEmail,
+                        })}{" "}
                     {expiryLabel
                       ? t("login.otp.expires_line", { time: expiryLabel })
                       : ""}
@@ -213,9 +218,11 @@ export function OtpVerifyGate() {
                 </form>
 
                 {/* the owner's rule: always point people at the spam folder */}
-                <p className="mb-0 mt-[12px] text-center text-caption leading-[1.45] text-text-tertiary">
-                  {t("login.otp.spam_hint")}
-                </p>
+                {!isTotp ? (
+                  <p className="mb-0 mt-[12px] text-center text-caption leading-[1.45] text-text-tertiary">
+                    {t("login.otp.spam_hint")}
+                  </p>
+                ) : null}
                 {challenge.devCode ? (
                   <p className="mb-0 mt-[6px] text-center text-caption text-amber-400">
                     [dev] code: {challenge.devCode}
@@ -236,12 +243,14 @@ export function OtpVerifyGate() {
                 <button
                   type="button"
                   onClick={handleResend}
-                  disabled={resending || (resendIn ?? 0) > 0}
+                  disabled={isTotp || resending || (resendIn ?? 0) > 0}
                   className={cn(
                     "mt-[8px] text-[13px] underline underline-offset-2",
-                    resending || (resendIn ?? 0) > 0
-                      ? "cursor-default text-text-tertiary"
-                      : "text-[#a78bfa] hover:text-text-primary",
+                    isTotp
+                      ? "hidden"
+                      : resending || (resendIn ?? 0) > 0
+                        ? "cursor-default text-text-tertiary"
+                        : "text-[#a78bfa] hover:text-text-primary",
                   )}
                 >
                   {resendIn != null && resendIn > 0

@@ -20,6 +20,8 @@ export interface OtpGateResponse {
   maskedEmail: string;
   expiresAt: string;
   resendAvailableAt: string;
+  /** "totp" when the gate is the authenticator app instead of email. */
+  method?: "totp";
   /** Dev only (OTP_DEV_ECHO=1) — sandbox e2e reads it, production never sets it. */
   devCode?: string;
 }

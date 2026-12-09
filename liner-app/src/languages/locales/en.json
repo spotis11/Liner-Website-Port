@@ -523,7 +523,9 @@
       "error_expired": "This code has expired. Go back and sign in again to get a fresh one.",
       "error_too_many": "Too many wrong codes. Go back and sign in again to start over.",
       "error_send_failed": "We couldn't email your code right now. Please go back and try again in a few minutes.",
-      "attempts_left": "{attempts} attempts remaining."
+      "attempts_left": "{attempts} attempts remaining.",
+      "totp_heading": "Authenticator app",
+      "totp_line": "Enter the 6-digit code from your authenticator app."
     }
   },
   "player": {
@@ -1410,6 +1412,21 @@
         "unnamed": "Saved account",
         "empty": "Sign in with another account and it will be saved here — up to 10, switching without anyone losing access.",
         "cap_note": "Up to {max} accounts can be saved in this browser. Remove one to add another."
+      },
+      "authenticator": {
+        "title": "Google Authenticator",
+        "description": "This is an extra step to make sure you are safe",
+        "setup": "Set up",
+        "manage": "Manage",
+        "dialog_description": "Scan this QR code with the Google Authenticator app, then enter the 6-digit code it shows.",
+        "enabled_description": "The authenticator is on. Sign-in asks for a code from the app instead of an emailed one.",
+        "secret_label": "Can't scan? Enter this key in the app",
+        "code_label": "6-digit code",
+        "confirm": "Turn on",
+        "disable": "Turn off",
+        "setup_failed": "Could not start the setup. Try again.",
+        "code_required": "Enter the 6-digit code from the app.",
+        "error": "That code isn't right. Check the app and try again."
       }
     },
     "sidebar": {

@@ -14,9 +14,11 @@ import {
 } from "./AccountMethodRows";
 import { AccountMiniProfile } from "./AccountMiniProfile";
 import { AccountPasswordDialog } from "./AccountPasswordDialog";
+import { AccountTotpDialog } from "./AccountTotpDialog";
 import { AccountCaption, PlainPill, Tile, TileRow } from "./AccountTiles";
 import { AccountSwitcherSection } from "./AccountSwitcherSection";
 import { formatDay } from "./accountFormat";
+import { useAccountTotp } from "./useAccountTotp";
 import {
   useAccountConnections,
   type ConnectionError,
@@ -32,6 +34,7 @@ const CONNECTION_ERROR_KEYS: Record<ConnectionError, string> = {
 type OpenDialog =
   | "email"
   | "password"
+  | "authenticator"
   | "delete"
   | "disconnect-google"
   | "disconnect-discord"
@@ -44,6 +47,7 @@ export function AccountTab({ searchQuery }: { searchQuery?: string }) {
   const logout = useAuthStore((state) => state.logout);
   const connections = useAccountConnections();
   const discordActions = useDiscordActions();
+  const totp = useAccountTotp(user?.id);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [devicesKey, setDevicesKey] = useState(0);
 
@@ -134,6 +138,25 @@ export function AccountTab({ searchQuery }: { searchQuery?: string }) {
               />
             }
           />
+          <TileRow
+            tile={
+              <Tile>
+                <LockLine size={18} />
+              </Tile>
+            }
+            title={t("settings.account.authenticator.title")}
+            description={t("settings.account.authenticator.description")}
+            control={
+              <PlainPill
+                label={
+                  totp.enabled
+                    ? t("settings.account.authenticator.manage")
+                    : t("settings.account.authenticator.setup")
+                }
+                onClick={() => setDialog("authenticator")}
+              />
+            }
+          />
           <GoogleMethodRow
             connection={google}
             waiting={connections.waitingFor === "google"}
@@ -189,6 +212,15 @@ export function AccountTab({ searchQuery }: { searchQuery?: string }) {
           void connections.reload();
           setDialog(null);
         }}
+      />
+      <AccountTotpDialog
+        open={dialog === "authenticator"}
+        enabled={totp.enabled === true}
+        onClose={() => setDialog(null)}
+        onChanged={() => void totp.reload()}
+        startSetup={totp.startSetup}
+        enable={totp.enable}
+        disable={totp.disable}
       />
       <AccountConfirmDialog
         open={disconnectProvider !== null}

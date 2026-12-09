@@ -220,6 +220,12 @@ model Account {
   showHistory             Boolean  @default(true)
   showLikedTracks         Boolean  @default(true)
   participateLeaderboards Boolean  @default(true)
+  // Google Authenticator (TOTP) second factor. The secret is stored only
+  // between "Set up" and the first verified code; totpEnabledAt marks the
+  // account as gated at sign-in, and totpLastStep stops a code's replay.
+  totpSecret              String?
+  totpEnabledAt           DateTime?
+  totpLastStep            Int?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 

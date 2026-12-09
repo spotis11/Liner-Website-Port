@@ -134,6 +134,19 @@ function openPayload(sealed: string, key: Buffer): string | null {
   }
 }
 
+/**
+ * Seal/open an arbitrary payload with the same vault key the OTP challenges
+ * use. The TOTP sign-in gate keeps its short-lived state (account id, expiry,
+ * vaulted session) in one sealed token instead of a database row.
+ */
+export async function sealVaultPayload(plaintext: string): Promise<string> {
+  return sealPayload(plaintext, await vaultKey());
+}
+
+export async function openVaultPayload(sealed: string): Promise<string | null> {
+  return openPayload(sealed, await vaultKey());
+}
+
 // ---- code hashing -----------------------------------------------------------
 
 function sha256(value: string): string {

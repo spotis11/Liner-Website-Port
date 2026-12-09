@@ -89,7 +89,10 @@ export const useOtpGateStore = create<OtpGateState>((set, get) => ({
     try {
       const payload = (await request({
         method: "POST",
-        path: "/api/auth/otp/verify",
+        path:
+          challenge.method === "totp"
+            ? "/api/auth/totp/verify"
+            : "/api/auth/otp/verify",
         body: JSON.stringify({ challengeId: challenge.challengeId, code }),
         allowRefresh: false,
       })) as AuthTokens;
@@ -102,11 +105,16 @@ export const useOtpGateStore = create<OtpGateState>((set, get) => ({
         submitting: false,
         errorCode: errCode,
         error:
-          errCode === "OTP_INVALID"
+          errCode === "OTP_INVALID" || errCode === "TOTP_INVALID"
             ? "invalid"
-            : errCode === "OTP_EXPIRED" || errCode === "OTP_NOT_FOUND"
+            : errCode === "OTP_EXPIRED" ||
+                errCode === "OTP_NOT_FOUND" ||
+                errCode === "TOTP_EXPIRED" ||
+                errCode === "TOTP_CHALLENGE_INVALID"
               ? "expired"
-              : errCode === "OTP_TOO_MANY_ATTEMPTS"
+              : errCode === "OTP_TOO_MANY_ATTEMPTS" ||
+                  errCode === "TOTP_REUSED" ||
+                  errCode === "TOTP_RATE_LIMITED"
                 ? "too_many"
                 : errCode === "CODE_SEND_FAILED" || errCode === "otp_unavailable"
                   ? "send_failed"

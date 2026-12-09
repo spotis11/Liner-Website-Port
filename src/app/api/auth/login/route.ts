@@ -7,7 +7,7 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
-import { OtpError, startOtpChallenge } from "@/lib/otp";
+import { OtpError, startOtpChallenge, sealVaultPayload, maskEmail, OTP_TTL_MS } from "@/lib/otp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +28,29 @@ export async function POST(req: NextRequest) {
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
     };
+    // AUTHENTICATOR GATE: when the account carries a confirmed TOTP secret,
+    // the code from the authenticator app replaces the emailed one. The
+    // session is vaulted in the sealed challenge exactly like the email gate
+    // below, and /api/auth/totp/verify releases it.
+    if (account.totpEnabledAt && account.totpSecret) {
+      const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+      const challengeId = await sealVaultPayload(
+        JSON.stringify({
+          accountId: account.id,
+          payload: answerBody,
+          exp: expiresAt.getTime(),
+        }),
+      );
+      return NextResponse.json({
+        otpRequired: true,
+        method: "totp",
+        purpose: "login",
+        challengeId,
+        maskedEmail: account.email ? maskEmail(account.email) : "authenticator",
+        expiresAt: expiresAt.toISOString(),
+        resendAvailableAt: expiresAt.toISOString(),
+      });
+    }
     // EMAIL OTP GATE (owner order 2026-12-08): a correct password no longer
     // mints the client-visible session directly — the answer is vaulted and
     // a 6-digit code is emailed; only /api/auth/otp/verify releases it.

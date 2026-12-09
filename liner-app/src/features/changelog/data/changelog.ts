@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.4",
+    date: "2026-12-09",
+    title: "Google Authenticator on the account tab",
+    entries: [
+      {
+        type: "added",
+        text: "Google Authenticator. The account tab has a new row with a Set up button: it shows a QR code (and the manual key) for the authenticator app, then confirms the first 6-digit code. Once it is on, signing in asks for a code from the app instead of an emailed one, and Manage turns it back off.",
+      },
+    ],
+  },
+  {
     version: "2.6.3",
     date: "2026-12-08",
     title: "Romanize survives a translator outage — every alphabet covered",

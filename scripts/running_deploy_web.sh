@@ -22,6 +22,9 @@ envval() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr
 # claim came from a bad test — the probe message was deleted right after).
 # The webhook URL lives in .secrets and is never printed.
 WEBHOOK_URL=$(cat "$ROOT/.secrets/deploy_webhook_url" 2>/dev/null || true)
+# Signing secret for the deploy hook (Standard Webhooks shape: whsec_ + the
+# base64 key). Kept in .secrets like the URL itself, never in the repo.
+WEBHOOK_SECRET=$(cat "$ROOT/.secrets/deploy_webhook_secret" 2>/dev/null || echo "${DEPLOY_WEBHOOK_SECRET:-}")
 SITE_URL="https://liner-web-liner-bot-f3eq.running.sh"
 FORUM_URL="https://running.sh"
 ANNOUNCED=0
@@ -85,7 +88,27 @@ notify_discord() {
   # components field without it (Discord docs, execute-webhook) — that was
   # the real reason the buttons never rendered; style-5 link buttons are
   # non-interactive and are allowed with the param.
-  curl -sS -H 'content-type: application/json' --data-binary @/tmp/liner-deploy-webhook.json "${WEBHOOK_URL}?with_components=true" >/dev/null 2>&1 \
+  # Sign the payload when a secret is configured: Standard Webhooks shape,
+  # HMAC-SHA256 over "<id>.<timestamp>.<body>", key = base64 part of whsec_...
+  # Discord ignores the extra headers; any verifying receiver can check them.
+  local -a sign_headers=()
+  if [ -n "${WEBHOOK_SECRET:-}" ]; then
+    local ts msg_id sig
+    ts=$(date +%s)
+    msg_id=$(openssl rand -hex 16 2>/dev/null || date +%s%N)
+    sig=$(python3 - "$WEBHOOK_SECRET" "$msg_id" "$ts" /tmp/liner-deploy-webhook.json <<'PYEOF'
+import base64, hashlib, hmac, sys
+secret, msg_id, ts, path = sys.argv[1:5]
+key_b64 = secret.split("_", 1)[1] if secret.startswith("whsec_") else secret
+key = base64.b64decode(key_b64)
+body = open(path, "rb").read()
+digest = hmac.new(key, f"{msg_id}.{ts}.".encode() + body, hashlib.sha256).digest()
+print(base64.b64encode(digest).decode())
+PYEOF
+)
+    sign_headers=(-H "webhook-id: $msg_id" -H "webhook-timestamp: $ts" -H "webhook-signature: v1,$sig")
+  fi
+  curl -sS -H 'content-type: application/json' ${sign_headers[@]+"${sign_headers[@]}"} --data-binary @/tmp/liner-deploy-webhook.json "${WEBHOOK_URL}?with_components=true" >/dev/null 2>&1 \
     || echo "discord webhook post failed (non-fatal)" >&2
   rm -f /tmp/liner-deploy-webhook.json
 }
