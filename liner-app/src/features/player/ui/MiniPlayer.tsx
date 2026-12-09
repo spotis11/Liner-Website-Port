@@ -15,7 +15,7 @@ import {
   RepeatOne,
   Shuffle,
 } from "@solar-icons/react";
-import { HeartFill, HeartLine } from "@mingcute/react";
+import { HeartFill, HeartLine, MiniplayerLine } from "@mingcute/react";
 import { LuActivity } from "react-icons/lu";
 import StatsForNerdsModal from "./StatsForNerdsModal";
 
@@ -27,6 +27,7 @@ import { isRadioContext, nextRepeatMode } from "../engine/radioMode";
 import { useTranslation } from "@/languages";
 import { useIsTrackLiked, useToggleTrackLike } from "@/features/library/hooks";
 import { usePlayerStore } from "../store/playerStore";
+import { isMiniPipSupported, openMiniPip } from "../engine/miniPipController";
 import { toVolumeGain, toVolumeLevel } from "../engine/volume";
 import { SpeedPitchPicker } from "./SpeedPitchPicker";
 import { EqualizerPicker } from "./EqualizerPicker";
@@ -245,6 +246,7 @@ function MiniPlayer({
     : typeof document !== "undefined" &&
       document.documentElement.getAttribute("data-theme") === "light";
   const miniPlayerStyle = usePlayerStore((state) => state.miniPlayerStyle);
+  const miniPlayerEnabled = usePlayerStore((state) => state.miniPlayerEnabled);
   const usesRoundedStyle = !embedded && miniPlayerStyle === "rounded";
   const hasPageBackdrop = useHasPageBackdrop();
 
@@ -799,6 +801,22 @@ function MiniPlayer({
               >
                 <MaximizeSquare3 size={18} weight="Outline" />
               </button>
+              {isMiniPipSupported() && miniPlayerEnabled && (
+                <button
+                  type="button"
+                  aria-label={t("player.miniplayer")}
+                  title={t("player.miniplayer")}
+                  className={iconButtonClass}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    setSpeedOpen(false);
+                    setEqOpen(false);
+                    void openMiniPip().catch(() => {});
+                  }}
+                >
+                  <MiniplayerLine size={18} />
+                </button>
+              )}
             </div>
           </div>
         </div>

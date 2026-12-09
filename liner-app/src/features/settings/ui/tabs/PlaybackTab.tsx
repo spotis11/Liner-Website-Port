@@ -57,6 +57,11 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
   // under lyrics written in other alphabets
   const romanizeEnabled = useRomanizeStore((state) => state.enabled);
   const setRomanizeEnabled = useRomanizeStore((state) => state.setEnabled);
+  // cross-tab miniplayer (Document PiP) master switch
+  const miniPlayerEnabled = usePlayerStore((state) => state.miniPlayerEnabled);
+  const setMiniPlayerEnabled = usePlayerStore(
+    (state) => state.setMiniPlayerEnabled,
+  );
   const canSelectOutput = mounted && supportsAudioOutputSelection();
 
   useEffect(() => {
@@ -160,6 +165,19 @@ export function PlaybackTab({ searchQuery }: { searchQuery?: string }) {
           <ToggleSwitch
             checked={romanizeEnabled}
             onChange={setRomanizeEnabled}
+          />
+        }
+      />
+      <SettingRow
+        title={t("settings.cross_tab_miniplayer.title")}
+        description={t("settings.cross_tab_miniplayer.description")}
+        titleKey="settings.cross_tab_miniplayer.title"
+        descKey="settings.cross_tab_miniplayer.description"
+        searchQuery={searchQuery}
+        control={
+          <ToggleSwitch
+            checked={miniPlayerEnabled}
+            onChange={setMiniPlayerEnabled}
           />
         }
       />

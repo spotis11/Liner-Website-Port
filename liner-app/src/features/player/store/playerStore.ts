@@ -60,6 +60,8 @@ export interface SessionState {
   shuffle: boolean;
   audioQuality: AudioQuality;
   miniPlayerStyle: MiniPlayerStyle;
+  /** cross-tab miniplayer (Document PiP) master switch, Settings -> Playback */
+  miniPlayerEnabled: boolean;
   accentVariant: AccentVariant;
   audioOutputDeviceId: string;
   pauseOnDeviceChange: boolean;
@@ -118,6 +120,7 @@ export interface PlayerStore extends PlayerState {
   setPlaybackContextCover: (cover: string | null) => void;
   setAudioQuality: (quality: AudioQuality) => void;
   setMiniPlayerStyle: (style: MiniPlayerStyle) => void;
+  setMiniPlayerEnabled: (enabled: boolean) => void;
   setAccentVariant: (variant: AccentVariant) => void;
   setAudioOutputDeviceId: (deviceId: string) => void;
   setPauseOnDeviceChange: (value: boolean) => void;
@@ -191,6 +194,7 @@ export const usePlayerStore = create<PlayerStore>()(
       shuffle: false,
       audioQuality: "high",
       miniPlayerStyle: "default",
+      miniPlayerEnabled: true,
       accentVariant: "default",
       audioOutputDeviceId: "default",
       pauseOnDeviceChange: true,
@@ -235,6 +239,8 @@ export const usePlayerStore = create<PlayerStore>()(
       setAudioQuality: (audioQuality) => set({ audioQuality }),
       setMiniPlayerStyle: (miniPlayerStyle: MiniPlayerStyle) =>
         set({ miniPlayerStyle }),
+      setMiniPlayerEnabled: (miniPlayerEnabled: boolean) =>
+        set({ miniPlayerEnabled }),
       setAccentVariant: (accentVariant: AccentVariant) =>
         set({ accentVariant }),
       setAudioOutputDeviceId: (audioOutputDeviceId: string) =>
@@ -396,6 +402,7 @@ export const usePlayerStore = create<PlayerStore>()(
         volume: state.volume,
         audioQuality: state.audioQuality,
         miniPlayerStyle: state.miniPlayerStyle,
+        miniPlayerEnabled: state.miniPlayerEnabled,
         accentVariant: state.accentVariant,
         audioOutputDeviceId: state.audioOutputDeviceId,
         pauseOnDeviceChange: state.pauseOnDeviceChange,

@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.5",
+    date: "2026-12-09",
+    title: "Miniplayer is back in Playback settings",
+    entries: [
+      {
+        type: "added",
+        text: "Miniplayer. Playback settings has the switch again: with it on, switching to another tab opens a small always-on-top player (Chromium's Document Picture-in-Picture) and coming back closes it, and the player bar grows a miniplayer button. Off hides the button and closes any open mini window.",
+      },
+    ],
+  },
+  {
     version: "2.6.4",
     date: "2026-12-09",
     title: "Google Authenticator on the account tab",

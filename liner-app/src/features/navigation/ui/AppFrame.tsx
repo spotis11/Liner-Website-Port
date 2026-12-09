@@ -72,6 +72,7 @@ import { UpdateModal, UpdateToastBridge } from "@/features/updater";
 import { YoutubeSignInNotice } from "@/features/youtube-auth";
 import { ChangelogModal } from "@/features/changelog";
 import { HumanCheckNotice } from "@/features/human-check";
+import { attachMiniPipAutoBehavior } from "@/features/player/engine/miniPipController";
 
 interface AppFrameProps {
   children: React.ReactNode;
@@ -221,6 +222,10 @@ export default function AppFrame({ children }: AppFrameProps) {
   }, [searchOpen, updateSearchMask]);
 
   const miniPlayerContainerRef = useRef<HTMLDivElement>(null);
+
+  // cross-tab miniplayer (Document PiP) auto behavior: media-session PiP,
+  // tab-hidden open, tab-visible close, and closing when the setting flips off
+  useEffect(() => attachMiniPipAutoBehavior(), []);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const searchScrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);

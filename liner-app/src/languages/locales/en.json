@@ -677,7 +677,8 @@
       "sent": "Thanks, moderators will check these lyrics",
       "error": "Couldn't send the report. Try again.",
       "limit": "Too many reports for now. Try again later."
-    }
+    },
+    "miniplayer": "Miniplayer"
   },
   "playlist": {
     "open_copy": "Open your copy",
@@ -1517,6 +1518,10 @@
         "title": "Update now playing",
         "description": "Show the current track in your Last.fm profile while it plays."
       }
+    },
+    "cross_tab_miniplayer": {
+      "title": "Miniplayer",
+      "description": "Open a mini player when you switch to another tab and close it as soon as you come back."
     }
   },
   "toast": {
