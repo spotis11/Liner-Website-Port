@@ -23,6 +23,15 @@ function isWebsiteSession(s: AuthTokens | null): boolean {
   );
 }
 
+/**
+ * True when the stored session belongs to this port's own sign-in
+ * (at_/rt_ tokens) rather than an upstream Liner account. Website-only
+ * settings (authenticator, password, email) can only work on the former.
+ */
+export function hasWebsiteSession(): boolean {
+  return isWebsiteSession(getAuthSession());
+}
+
 import { getApiBaseUrl } from "./baseUrl";
 import { buildRoute } from "./route";
 

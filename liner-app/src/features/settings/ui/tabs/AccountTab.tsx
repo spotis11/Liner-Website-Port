@@ -138,25 +138,27 @@ export function AccountTab({ searchQuery }: { searchQuery?: string }) {
               />
             }
           />
-          <TileRow
-            tile={
-              <Tile>
-                <LockLine size={18} />
-              </Tile>
-            }
-            title={t("settings.account.authenticator.title")}
-            description={t("settings.account.authenticator.description")}
-            control={
-              <PlainPill
-                label={
-                  totp.enabled
-                    ? t("settings.account.authenticator.manage")
-                    : t("settings.account.authenticator.setup")
-                }
-                onClick={() => setDialog("authenticator")}
-              />
-            }
-          />
+          {totp.supported ? (
+            <TileRow
+              tile={
+                <Tile>
+                  <LockLine size={18} />
+                </Tile>
+              }
+              title={t("settings.account.authenticator.title")}
+              description={t("settings.account.authenticator.description")}
+              control={
+                <PlainPill
+                  label={
+                    totp.enabled
+                      ? t("settings.account.authenticator.manage")
+                      : t("settings.account.authenticator.setup")
+                  }
+                  onClick={() => setDialog("authenticator")}
+                />
+              }
+            />
+          ) : null}
           <GoogleMethodRow
             connection={google}
             waiting={connections.waitingFor === "google"}
