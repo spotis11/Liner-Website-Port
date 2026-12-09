@@ -1,26 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAccessToken } from "@/lib/websiteAuth";
-import { db } from "@/lib/db";
+import { isTotpEnabled, resolveTotpIdentity } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/auth/totp — the signed-in account's authenticator state. */
+/**
+ * GET /api/auth/totp — the sign-in's authenticator state. Works for both a
+ * website bearer and a Liner upstream bearer (resolved against /v1/me).
+ */
 export async function GET(req: NextRequest) {
-  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const identity = await verifyAccessToken(bearer);
+  const identity = await resolveTotpIdentity(req);
   if (!identity) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
-  const account = await db.account.findUnique({
-    where: { id: identity.accountId },
-    select: { totpEnabledAt: true },
-  });
-  if (!account) {
-    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  }
   return NextResponse.json(
-    { enabled: Boolean(account.totpEnabledAt) },
+    { enabled: await isTotpEnabled(identity.subject) },
     { headers: { "cache-control": "no-store" } },
   );
 }

@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAccessToken } from "@/lib/websiteAuth";
-import { db } from "@/lib/db";
-import { verifyTotp } from "@/lib/totp";
+import { disableTotp, resolveTotpIdentity, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,31 +9,25 @@ export const dynamic = "force-dynamic";
  * code is required so a stolen session alone cannot remove the factor.
  */
 export async function POST(req: NextRequest) {
-  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const identity = await verifyAccessToken(bearer);
+  const identity = await resolveTotpIdentity(req);
   if (!identity) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
-  const account = await db.account.findUnique({
-    where: { id: identity.accountId },
-  });
-  if (!account) {
-    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  }
-  if (!account.totpEnabledAt || !account.totpSecret) {
-    return NextResponse.json({ enabled: false });
-  }
   const body = await req.json().catch(() => null);
-  const step = verifyTotp(account.totpSecret, String(body?.code ?? ""));
-  if (step === null) {
+  try {
+    await disableTotp(identity.subject, String(body?.code ?? ""));
+    return NextResponse.json({ enabled: false });
+  } catch (error) {
+    if (error instanceof TotpError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status },
+      );
+    }
+    console.error("[auth/totp/disable]", error);
     return NextResponse.json(
-      { error: "That code isn't right. Check the app and try again.", code: "TOTP_INVALID" },
-      { status: 400 },
+      { error: "Could not turn the authenticator off. Try again." },
+      { status: 500 },
     );
   }
-  await db.account.update({
-    where: { id: account.id },
-    data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null },
-  });
-  return NextResponse.json({ enabled: false });
 }

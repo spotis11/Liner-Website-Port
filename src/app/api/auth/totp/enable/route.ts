@@ -1,51 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAccessToken } from "@/lib/websiteAuth";
-import { db } from "@/lib/db";
-import { verifyTotp } from "@/lib/totp";
+import { enableTotp, resolveTotpIdentity, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/auth/totp/enable { code } — confirm the pending secret with a
- * live 6-digit code. From then on sign-in asks for an authenticator code
- * instead of emailing one.
+ * live 6-digit code. From then on sign-in asks for an authenticator code.
  */
 export async function POST(req: NextRequest) {
-  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const identity = await verifyAccessToken(bearer);
+  const identity = await resolveTotpIdentity(req);
   if (!identity) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
-  const account = await db.account.findUnique({
-    where: { id: identity.accountId },
-  });
-  if (!account) {
-    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  }
-  if (account.totpEnabledAt) {
-    return NextResponse.json(
-      { error: "The authenticator is already on.", code: "TOTP_ALREADY_ON" },
-      { status: 409 },
-    );
-  }
-  if (!account.totpSecret) {
-    return NextResponse.json(
-      { error: "Start the setup first.", code: "TOTP_NOT_STARTED" },
-      { status: 409 },
-    );
-  }
   const body = await req.json().catch(() => null);
-  const step = verifyTotp(account.totpSecret, String(body?.code ?? ""));
-  if (step === null) {
+  try {
+    await enableTotp(identity.subject, String(body?.code ?? ""));
+    return NextResponse.json({ enabled: true });
+  } catch (error) {
+    if (error instanceof TotpError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status },
+      );
+    }
+    console.error("[auth/totp/enable]", error);
     return NextResponse.json(
-      { error: "That code isn't right. Check the app and try again.", code: "TOTP_INVALID" },
-      { status: 400 },
+      { error: "Could not turn the authenticator on. Try again." },
+      { status: 500 },
     );
   }
-  await db.account.update({
-    where: { id: account.id },
-    data: { totpEnabledAt: new Date(), totpLastStep: step },
-  });
-  return NextResponse.json({ enabled: true });
 }

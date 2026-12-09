@@ -20,9 +20,15 @@ import {
 import {
   emailFromAuthBody,
   emailOtpGateEnabled,
+  maskEmail,
   OtpError,
   startOtpChallenge,
 } from "@/lib/otp";
+import {
+  isTotpEnabled,
+  sealTotpChallenge,
+  upstreamSubject,
+} from "@/lib/totpFactor";
 
 // website route handlers reused directly (same process, no HTTP hop): the
 // website session surface the SPA needs is exactly the pre-v1.25 /api/*
@@ -342,6 +348,27 @@ async function upstreamAuthWithOtpGate(
     });
   }
   const email = emailFromAuthBody(bodyBytes);
+  // AUTHENTICATOR GATE: a confirmed TOTP factor on this Liner identity
+  // replaces the emailed code. The upstream answer is vaulted in a sealed
+  // challenge; /api/auth/totp/verify releases it after the code checks out.
+  if (route === "auth/login") {
+    const subject = upstreamSubject(answer.user);
+    if (subject && (await isTotpEnabled(subject))) {
+      const { challengeId, expiresAt } = await sealTotpChallenge(
+        subject,
+        answerText,
+      );
+      return NextResponse.json({
+        otpRequired: true,
+        method: "totp",
+        purpose: "login",
+        challengeId,
+        maskedEmail: email ? maskEmail(email) : "authenticator",
+        expiresAt,
+        resendAvailableAt: expiresAt,
+      });
+    }
+  }
   if (!email) {
     // cannot gate a session we cannot bind to an inbox — pass through
     // (only the SPA and e2e bodies carry email; other clients keep working)

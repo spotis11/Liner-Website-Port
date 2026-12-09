@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { request } from "@/shared/api/http/request";
-import { hasWebsiteSession } from "@/shared/api/auth-session";
 
 /**
  * Google Authenticator (TOTP) state for the account tab: whether the factor
- * is on, plus the three calls the setup dialog needs. The website auth routes
- * live behind the same bearer session the rest of /api/auth uses, so this goes
- * through the shared `request` helper instead of the typed /v1 contract.
- *
- * An upstream Liner session has no website account behind it (the factor
- * protects THIS port's sign-in, not Liner's), so the row stays unavailable
- * there instead of firing 401s at /api/auth/totp.
+ * is on, plus the three calls the setup dialog needs. The routes live behind
+ * /api/auth/totp and accept BOTH session kinds: this port's website bearer,
+ * and a Liner upstream bearer (the server resolves it against /v1/me). That
+ * is why this goes through the shared `request` helper instead of the typed
+ * /v1 contract.
  */
 export interface TotpSetupAnswer {
   secret: string;
@@ -19,10 +16,10 @@ export interface TotpSetupAnswer {
 
 export function useAccountTotp(userId: string | undefined) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const supported = Boolean(userId) && hasWebsiteSession();
+  const supported = Boolean(userId);
 
   const reload = useCallback(async () => {
-    if (!userId || !hasWebsiteSession()) {
+    if (!userId) {
       setEnabled(null);
       return null;
     }

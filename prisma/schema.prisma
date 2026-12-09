@@ -220,12 +220,6 @@ model Account {
   showHistory             Boolean  @default(true)
   showLikedTracks         Boolean  @default(true)
   participateLeaderboards Boolean  @default(true)
-  // Google Authenticator (TOTP) second factor. The secret is stored only
-  // between "Set up" and the first verified code; totpEnabledAt marks the
-  // account as gated at sign-in, and totpLastStep stops a code's replay.
-  totpSecret              String?
-  totpEnabledAt           DateTime?
-  totpLastStep            Int?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
@@ -234,6 +228,21 @@ model Account {
   playlists AccountPlaylist[]
 
   @@index([createdAt])
+}
+
+// Google Authenticator (TOTP) factors, one row per sign-in identity:
+// "account:<id>" for this port's own accounts, "upstream:<id>" for a Liner
+// account signed in through the relay (the relay enforces the code at
+// /v1/auth/login exactly like it did for the emailed one). The secret only
+// counts as a factor once enabledAt is set; lastStep stops code replay.
+model TotpFactor {
+  id        String    @id @default(cuid())
+  subject   String    @unique
+  secret    String
+  enabledAt DateTime?
+  lastStep  Int?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 }
 
 // Bearer sessions minted by /api/auth/* — the client stores the raw tokens,

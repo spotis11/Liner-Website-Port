@@ -7,7 +7,12 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
-import { OtpError, startOtpChallenge, sealVaultPayload, maskEmail, OTP_TTL_MS, emailOtpGateEnabled } from "@/lib/otp";
+import { OtpError, startOtpChallenge, maskEmail, emailOtpGateEnabled } from "@/lib/otp";
+import {
+  accountSubject,
+  isTotpEnabled,
+  sealTotpChallenge,
+} from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,18 +33,14 @@ export async function POST(req: NextRequest) {
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
     };
-    // AUTHENTICATOR GATE: when the account carries a confirmed TOTP secret,
+    // AUTHENTICATOR GATE: when the account carries a confirmed TOTP factor,
     // the code from the authenticator app replaces the emailed one. The
     // session is vaulted in the sealed challenge exactly like the email gate
     // below, and /api/auth/totp/verify releases it.
-    if (account.totpEnabledAt && account.totpSecret) {
-      const expiresAt = new Date(Date.now() + OTP_TTL_MS);
-      const challengeId = await sealVaultPayload(
-        JSON.stringify({
-          accountId: account.id,
-          payload: answerBody,
-          exp: expiresAt.getTime(),
-        }),
+    if (await isTotpEnabled(accountSubject(account.id))) {
+      const { challengeId, expiresAt } = await sealTotpChallenge(
+        accountSubject(account.id),
+        JSON.stringify(answerBody),
       );
       return NextResponse.json({
         otpRequired: true,
@@ -47,8 +48,8 @@ export async function POST(req: NextRequest) {
         purpose: "login",
         challengeId,
         maskedEmail: account.email ? maskEmail(account.email) : "authenticator",
-        expiresAt: expiresAt.toISOString(),
-        resendAvailableAt: expiresAt.toISOString(),
+        expiresAt,
+        resendAvailableAt: expiresAt,
       });
     }
     // EMAIL OTP GATE (owner order 2026-12-08, switched off 2026-12-09 until

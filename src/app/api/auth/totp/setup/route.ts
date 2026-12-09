@@ -1,42 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAccessToken } from "@/lib/websiteAuth";
-import { db } from "@/lib/db";
-import { generateTotpSecret, totpUri } from "@/lib/totp";
+import { resolveTotpIdentity, startTotpSetup, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/auth/totp/setup — mint (or rotate) the pending authenticator
- * secret for the signed-in account and return the otpauth URI the account tab
- * renders as a QR code. The secret only becomes a sign-in factor after a code
- * from it is verified by /api/auth/totp/enable.
+ * secret for this sign-in and return the otpauth URI the account tab renders
+ * as a QR code. The secret only becomes a factor after /enable verifies a
+ * live code from it.
  */
 export async function POST(req: NextRequest) {
-  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const identity = await verifyAccessToken(bearer);
+  const identity = await resolveTotpIdentity(req);
   if (!identity) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
-  const account = await db.account.findUnique({
-    where: { id: identity.accountId },
-  });
-  if (!account) {
-    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  }
-  if (account.totpEnabledAt) {
+  try {
+    return NextResponse.json(await startTotpSetup(identity), {
+      headers: { "cache-control": "no-store" },
+    });
+  } catch (error) {
+    if (error instanceof TotpError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status },
+      );
+    }
+    console.error("[auth/totp/setup]", error);
     return NextResponse.json(
-      { error: "The authenticator is already on.", code: "TOTP_ALREADY_ON" },
-      { status: 409 },
+      { error: "Could not start the setup. Try again." },
+      { status: 500 },
     );
   }
-  const secret = generateTotpSecret();
-  await db.account.update({
-    where: { id: account.id },
-    data: { totpSecret: secret },
-  });
-  return NextResponse.json(
-    { secret, otpauthUrl: totpUri(secret, account.email ?? account.username) },
-    { headers: { "cache-control": "no-store" } },
-  );
 }

@@ -205,9 +205,6 @@ const SCHEMA_DDL: string[] = [
   "showHistory" BOOLEAN NOT NULL DEFAULT true,
   "showLikedTracks" BOOLEAN NOT NULL DEFAULT true,
   "participateLeaderboards" BOOLEAN NOT NULL DEFAULT true,
-  "totpSecret" TEXT,
-  "totpEnabledAt" DATETIME,
-  "totpLastStep" INTEGER,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" DATETIME NOT NULL
 )`,
@@ -287,6 +284,16 @@ const SCHEMA_DDL: string[] = [
   "updatedAt" DATETIME NOT NULL
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "UpstreamProfile_upstreamSub_key" ON "UpstreamProfile"("upstreamSub")`,
+  `CREATE TABLE IF NOT EXISTS "TotpFactor" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "subject" TEXT NOT NULL,
+  "secret" TEXT NOT NULL,
+  "enabledAt" DATETIME,
+  "lastStep" INTEGER,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "TotpFactor_subject_key" ON "TotpFactor"("subject")`,
 ]
 
 // Column additions for pre-existing tables: SQLite has no ADD COLUMN IF NOT
@@ -295,9 +302,6 @@ async function migrateColumns(): Promise<void> {
   const needed = [
     { table: 'PlayHistory', column: 'username', ddl: 'ALTER TABLE "PlayHistory" ADD COLUMN "username" TEXT' },
     { table: 'Account', column: 'discordId', ddl: 'ALTER TABLE "Account" ADD COLUMN "discordId" TEXT' },
-    { table: 'Account', column: 'totpSecret', ddl: 'ALTER TABLE "Account" ADD COLUMN "totpSecret" TEXT' },
-    { table: 'Account', column: 'totpEnabledAt', ddl: 'ALTER TABLE "Account" ADD COLUMN "totpEnabledAt" DATETIME' },
-    { table: 'Account', column: 'totpLastStep', ddl: 'ALTER TABLE "Account" ADD COLUMN "totpLastStep" INTEGER' },
   ] as const
   for (const { table, column, ddl } of needed) {
     try {
