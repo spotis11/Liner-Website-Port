@@ -148,14 +148,15 @@ function eviLinesToRichsync(lines: EviLine[]): string | null {
           .map((w) => ({ word: w.word ?? "", start: w.startTime }))
           .filter((w) => w.word.length > 0)
       : [{ word: lineText(line), start: startMs }];
-    const tokens = wordRows.map((w, wi) => {
-      const text =
-        wi < wordRows.length - 1 && !/\s$/.test(w.word) ? w.word + " " : w.word;
+    const tokens = wordRows.map((w) => {
+      // never inject spaces: Evi's tokens already carry the line's own
+      // spacing ("Ev", "ery ", "day "), and a split INSIDE a word has none
+      // ("pret" + "ty") - adding one rendered "pret ty" on most songs.
       const o =
         typeof w.start === "number" && w.start > 0
           ? Math.round(w.start) / 1000
           : undefined;
-      return o === undefined ? { c: text } : { c: text, o };
+      return o === undefined ? { c: w.word } : { c: w.word, o };
     });
     return {
       ts: Math.round(startMs) / 1000,
@@ -390,7 +391,7 @@ function answerBody(answer: EngineAnswer): Response {
 }
 
 async function handler(request: NextRequest): Promise<Response> {
-  const gate = await maintenanceGate(request);
+  const gate = await maintenanceGate();
   if (gate) return gate;
 
   const ip = clientIp(request);
