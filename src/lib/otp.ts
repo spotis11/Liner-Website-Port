@@ -36,6 +36,16 @@ export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 /** Per-IP hourly cap on NEW challenges — stops one box mail-bombing Gmail. */
 export const OTP_IP_HOURLY_CAP = 24;
 
+/**
+ * Owner switch for the emailed-code gate. Off unless EMAIL_OTP_GATE=1 is set
+ * on the deployment: the owner asked for the gate to be removed for now
+ * (2026-12-09, "ill tell u when to add it back") after the SMTP identity
+ * stopped authenticating. Flip the variable to bring it back, no code change.
+ */
+export function emailOtpGateEnabled(): boolean {
+  return process.env.EMAIL_OTP_GATE === "1";
+}
+
 export type OtpPurpose = "login" | "register";
 /** website = /api/auth/* session vault; upstream = /v1 relay session vault. */
 export type OtpKind = "website" | "upstream";

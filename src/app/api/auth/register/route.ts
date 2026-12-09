@@ -7,7 +7,7 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
-import { OtpError, startOtpChallenge } from "@/lib/otp";
+import { OtpError, startOtpChallenge, emailOtpGateEnabled } from "@/lib/otp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,9 +36,16 @@ export async function POST(req: NextRequest) {
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
     };
-    // EMAIL OTP GATE (owner order 2026-12-08): registration is only finished
-    // once the emailed 6-digit code is verified — the session stays vaulted
-    // until /api/auth/otp/verify releases it.
+    // EMAIL OTP GATE (owner order 2026-12-08, switched off 2026-12-09 until
+    // the owner says otherwise): registration is only finished once the
+    // emailed 6-digit code is verified. With the gate off the session is
+    // handed over directly, exactly like before the gate existed.
+    if (!emailOtpGateEnabled()) {
+      const response = NextResponse.json(answerBody);
+      issueWebsiteOwnerCookie(response, account.id, account.username);
+      scheduleDbMirror();
+      return response;
+    }
     try {
       const challenge = await startOtpChallenge({
         email: account.email ?? "",

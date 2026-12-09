@@ -17,7 +17,12 @@ import {
   isUpstreamTrackId,
   resolveUpstreamTrackId,
 } from "@/lib/lyricsIdResolver";
-import { emailFromAuthBody, OtpError, startOtpChallenge } from "@/lib/otp";
+import {
+  emailFromAuthBody,
+  emailOtpGateEnabled,
+  OtpError,
+  startOtpChallenge,
+} from "@/lib/otp";
 
 // website route handlers reused directly (same process, no HTTP hop): the
 // website session surface the SPA needs is exactly the pre-v1.25 /api/*
@@ -1696,7 +1701,8 @@ async function handle(
   // verify hands the real answer back. Registration takes the same gate.
   if (
     (route === "auth/login" || route === "auth/register") &&
-    req.method === "POST"
+    req.method === "POST" &&
+    emailOtpGateEnabled()
   ) {
     return upstreamAuthWithOtpGate(req, route, url.search, bodyBytes);
   }

@@ -7,7 +7,7 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
-import { OtpError, startOtpChallenge, sealVaultPayload, maskEmail, OTP_TTL_MS } from "@/lib/otp";
+import { OtpError, startOtpChallenge, sealVaultPayload, maskEmail, OTP_TTL_MS, emailOtpGateEnabled } from "@/lib/otp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,10 +51,11 @@ export async function POST(req: NextRequest) {
         resendAvailableAt: expiresAt.toISOString(),
       });
     }
-    // EMAIL OTP GATE (owner order 2026-12-08): a correct password no longer
-    // mints the client-visible session directly — the answer is vaulted and
-    // a 6-digit code is emailed; only /api/auth/otp/verify releases it.
-    if (account.email) {
+    // EMAIL OTP GATE (owner order 2026-12-08, switched off 2026-12-09 until
+    // the owner says otherwise): a correct password no longer mints the
+    // client-visible session directly — the answer is vaulted and a 6-digit
+    // code is emailed; only /api/auth/otp/verify releases it.
+    if (account.email && emailOtpGateEnabled()) {
       try {
         const challenge = await startOtpChallenge({
           email: account.email,
