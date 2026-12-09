@@ -196,7 +196,7 @@ The shared documentation lives in the upstream repository and applies to this po
 
 ## Contributing
 
-This port follows the upstream project. Bug fixes, small features, translations and docs fixes are welcome — read [CONTRIBUTING.md](https://github.com/tryliner/desktop/blob/main/CONTRIBUTING.md) and [AGENTS.md](https://github.com/tryliner/desktop/blob/main/AGENTS.md) before you open a pull request, and report bugs in the [upstream issue tracker](https://github.com/tryliner/desktop/issues/new/choose). Questions and ideas go to [Discussions](https://github.com/tryliner/desktop/discussions), security issues to [SECURITY.md](https://github.com/tryliner/desktop/blob/main/SECURITY.md).
+This port follows the upstream project. Bug fixes, small features, translations and docs fixes are welcome (AI WAS USED IN THIS PROJECT) — read [CONTRIBUTING.md](https://github.com/tryliner/desktop/blob/main/CONTRIBUTING.md) and [AGENTS.md](https://github.com/tryliner/desktop/blob/main/AGENTS.md) before you open a pull request, and report bugs in the [upstream issue tracker](https://github.com/tryliner/desktop/issues/new/choose). Questions and ideas go to [Discussions](https://github.com/tryliner/desktop/discussions), security issues to [SECURITY.md](https://github.com/tryliner/desktop/blob/main/SECURITY.md).
 
 ---
 
