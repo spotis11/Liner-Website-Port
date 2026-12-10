@@ -3,7 +3,7 @@ generator client {
   // Ship BOTH query engines: the workspace is openssl-3.0.x, but the
   // running.sh runtime presents debian-openssl-1.1.x — without the second
   // engine the deployed web app dies with "could not locate the Query Engine".
-  binaryTargets = ["native", "debian-openssl-1.1.x"]
+  binaryTargets = ["native", "debian-openssl-1.1.x", "debian-openssl-3.0.x"]
 }
 
 datasource db {
