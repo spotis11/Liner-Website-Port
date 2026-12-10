@@ -195,7 +195,7 @@ function HorizontalVolumeControl({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
-        className="relative flex h-[20px] w-[80px] items-center cursor-pointer touch-none outline-none"
+        className="relative flex h-[20px] w-[64px] items-center cursor-pointer touch-none outline-none"
       >
         <motion.div
           ref={trackRef}
@@ -698,9 +698,9 @@ function MiniPlayer({
             </div>
           </div>
 
-          <div className="col-start-3 flex h-full items-center pl-[10px] pr-[12px] pointer-events-none">
+          <div className="col-start-3 flex h-full items-center pl-[8px] pr-[10px] pointer-events-none">
             <div
-              className="ml-auto flex items-center gap-[4px] pointer-events-auto prevent-seek cursor-default"
+              className="ml-auto flex min-w-0 items-center gap-[3px] pointer-events-auto prevent-seek cursor-default"
               onPointerDown={(e) => e.stopPropagation()}
             >
               <button
