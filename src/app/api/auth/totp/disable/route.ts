@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { scheduleDbMirror } from "@/lib/db";
 import { disableTotp, resolveTotpIdentity, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
@@ -16,6 +17,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   try {
     await disableTotp(identity.subject, String(body?.code ?? ""));
+    // Keep the mirror in sync so the removal survives a redeploy too.
+    scheduleDbMirror();
     return NextResponse.json({ enabled: false });
   } catch (error) {
     if (error instanceof TotpError) {
