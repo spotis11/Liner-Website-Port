@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { scheduleDbMirror } from "@/lib/db";
 import { enableTotp, resolveTotpIdentity, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
@@ -16,6 +17,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   try {
     await enableTotp(identity.subject, String(body?.code ?? ""));
+    // Persist the factor in the runtime mirror right away: a redeploy that
+    // recreates the container must not turn 2FA off.
+    scheduleDbMirror();
     return NextResponse.json({ enabled: true });
   } catch (error) {
     if (error instanceof TotpError) {
