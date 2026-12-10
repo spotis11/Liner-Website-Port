@@ -280,12 +280,12 @@ const CSS = `
 .lu-glow::before { top:auto; bottom:-22%; right:-14%; left:auto; width:58vw; height:56vh; background:rgba(232,110,58,.34); }
 .lu-glow::after { top:26%; right:8%; left:auto; width:34vw; height:34vh; background:rgba(226,74,134,.22); }
 .lu-wrap { position:relative; min-height:100%; display:flex; flex-direction:column; align-items:center;
-  justify-content:center; gap:18px; padding:34px 16px 40px; box-sizing:border-box; }
+  justify-content:safe center; gap:18px; padding:34px 16px 40px; box-sizing:border-box; }
 .lu-hero { display:flex; flex-direction:column; align-items:center; gap:10px; animation:lu-fade .5s ease-out both; }
 .lu-hero svg { width:96px; height:auto; filter:drop-shadow(0 8px 30px rgba(140,120,255,.45)); animation:lu-logo .6s cubic-bezier(.2,.8,.2,1) both; }
 .lu-name { font-size:30px; font-weight:800; letter-spacing:.01em; }
 .lu-sub { font-size:12px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.55); }
-.lu-card { width:min(440px,94vw); max-height:min(62vh,560px); overflow-y:auto; border-radius:24px;
+.lu-card { width:min(440px,94vw); max-height:min(48vh,520px); overflow-y:auto; border-radius:24px;
   background:rgba(16,14,28,.55); border:1px solid rgba(255,255,255,.12);
   backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px);
   box-shadow:0 30px 90px rgba(0,0,0,.55); padding:20px 20px 18px; box-sizing:border-box;
@@ -328,7 +328,7 @@ const CSS = `
 .lu-ring i { position:absolute; height:6px; width:6px; border-radius:999px; background:#fff;
   animation:lu-dot 1.2s ease-in-out infinite; }
 .lu-status { margin-top:16px; font-size:13px; color:rgba(255,255,255,.72); text-align:center; font-variant-numeric:tabular-nums; }
-.lu-cta { all:unset; display:block; width:min(440px,94vw); box-sizing:border-box; text-align:center; cursor:pointer;
+.lu-cta { all:unset; display:block; width:min(440px,94vw); margin:0 auto; box-sizing:border-box; text-align:center; cursor:pointer;
   background:linear-gradient(90deg,#2f6bff,#3ec6ff); color:#fff; font-size:14.5px; font-weight:800;
   border-radius:999px; padding:14px 18px; box-shadow:0 14px 40px rgba(47,107,255,.4);
   transition:transform .12s ease, filter .12s ease; animation:lu-rise .5s ease-out .1s both; }
@@ -517,7 +517,7 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
       dismissedVersion = version;
       closeSplash();
     });
-    root!.append(btn, skip);
+    (root!.querySelector(".lu-wrap") ?? root!).append(btn, skip);
     setBubble(
       phase === "error" ? "Update failed — tap to retry" : `Update available · v${version}`,
       phase === "error" ? "bad" : "",
@@ -577,7 +577,7 @@ function render(man: Manifest, phase: Phase, notes?: { total: Release | null }):
     btn.disabled = true;
     location.reload();
   });
-  root!.append(btn);
+  (root!.querySelector(".lu-wrap") ?? root!).append(btn);
   setBubble("Update ready — tap to refresh", "ready");
 }
 
@@ -792,7 +792,7 @@ function renderWhatsNew(release: Release | null, version: string): void {
     } catch { /* private mode */ }
     closeSplash();
   });
-  root!.append(btn);
+  (root!.querySelector(".lu-wrap") ?? root!).append(btn);
 }
 
 async function maybeShowWhatsNew(): Promise<void> {
