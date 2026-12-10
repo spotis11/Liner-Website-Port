@@ -518,6 +518,9 @@ const MIRROR_TABLES = [
   'accountTrack',
   'accountPlaylist',
   'accountPlaylistItem',
+  // Google Authenticator factors: without these in the mirror a redeploy
+  // silently turns 2FA off and the account tab offers "Set up" again.
+  'totpFactor',
 ] as const
 
 /** FK-safe restore order (children after their parents). */
@@ -539,6 +542,8 @@ const RESTORE_ORDER: readonly string[] = [
   'accountTrack',
   'accountPlaylist',
   'accountPlaylistItem',
+  // no foreign keys; restore last so nothing else can fail on it
+  'totpFactor',
 ]
 
 function dbMirrorPath(): string | null {
