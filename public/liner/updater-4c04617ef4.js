@@ -32,7 +32,7 @@
 // one source of truth, no version drift possible.
 // ---------------------------------------------------------------------------
 const CLIENT_VERSION = typeof "2.6.5" === "string" ? "2.6.5" : "";
-const CLIENT_BUILD = typeof "60f93c2c30" === "string" ? "60f93c2c30" : "";
+const CLIENT_BUILD = typeof "2094d9da4c" === "string" ? "2094d9da4c" : "";
 const MANIFEST_URL = "/liner/version.json";
 const CHANGELOG_URL = "/liner/fan/changelog.json";
 // keep in sync with SHELL_CACHE in public/sw.js — the apply writes the
