@@ -11,7 +11,7 @@ import type {
   LyricsStreamEvent,
 } from "@/shared/contracts";
 
-const LYRICS_CONNECT_TIMEOUT_MS = 12000;
+const LYRICS_CONNECT_TIMEOUT_MS = 30000;
 
 type LyricsReport = Omit<
   ApiBody<"PUT /v1/me/lyrics/reports/:id">,
