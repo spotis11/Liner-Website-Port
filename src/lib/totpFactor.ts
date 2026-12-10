@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { verifyAccessToken } from "@/lib/websiteAuth";
 import { openVaultPayload, sealVaultPayload } from "@/lib/otp";
 import { generateTotpSecret, totpUri, verifyTotp } from "@/lib/totp";
+import { signUpstreamRequest } from "@/lib/upstreamSigner";
+import { UPSTREAM_CLIENT_UA } from "@/lib/linerUpstreamService";
 
 /**
  * Google Authenticator factors for BOTH kinds of sign-in this port serves:
@@ -76,7 +78,16 @@ export async function resolveTotpIdentity(
   }
   try {
     const res = await fetch(`${UPSTREAM}/v1/me`, {
-      headers: { authorization: `Bearer ${bearer}`, accept: "application/json" },
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        accept: "application/json",
+        "user-agent": UPSTREAM_CLIENT_UA,
+        // The upstream WAF judges datacenter egress by the client signature,
+        // not the UA: an unsigned /v1/me is answered with a challenge page
+        // instead of the API (same reason the admin gate signs its probe).
+        ...signUpstreamRequest("GET", "/v1/me"),
+      },
+      cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
@@ -109,12 +120,15 @@ export async function startTotpSetup(
   if (factor?.enabledAt) {
     throw new TotpError(409, "TOTP_ALREADY_ON", "The authenticator is already on.");
   }
-  const secret = generateTotpSecret();
-  await db.totpFactor.upsert({
-    where: { subject: identity.subject },
-    create: { subject: identity.subject, secret },
-    update: { secret, lastStep: null },
-  });
+  // Keep a pending secret stable: the QR may already have been scanned into
+  // the user's authenticator on another device, and rotating it on every
+  // dialog open would silently invalidate that entry there.
+  const secret = factor?.secret ?? generateTotpSecret();
+  if (!factor) {
+    await db.totpFactor.create({
+      data: { subject: identity.subject, secret },
+    });
+  }
   return { secret, otpauthUrl: totpUri(secret, identity.label) };
 }
 
