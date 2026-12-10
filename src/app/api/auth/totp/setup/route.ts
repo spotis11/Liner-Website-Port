@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { scheduleDbMirror } from "@/lib/db";
 import { resolveTotpIdentity, startTotpSetup, TotpError } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
@@ -16,7 +17,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
   try {
-    return NextResponse.json(await startTotpSetup(identity), {
+    const answer = await startTotpSetup(identity);
+    // A pending secret is stable across dialog opens; mirror it so a
+    // redeploy between scanning the QR and confirming the code does not
+    // invalidate the entry already sitting in the authenticator app.
+    scheduleDbMirror();
+    return NextResponse.json(answer, {
       headers: { "cache-control": "no-store" },
     });
   } catch (error) {
