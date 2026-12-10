@@ -59,14 +59,45 @@ function buildCandidate(content: string): LyricsCandidate {
   };
 }
 
-function injectSyncedLyrics(content: string, trackId: string): void {
-  const candidate = buildCandidate(content);
-  const option: LyricsProviderOption = {
+function buildSyncOption(content: string): LyricsProviderOption {
+  return {
     provider: SYNC_PROVIDER_NAME,
     syncLevel: "word_level",
     quality: 95,
-    candidate,
+    candidate: buildCandidate(content),
   };
+}
+
+function cacheSyncedLyrics(content: string, trackId: string): void {
+  const option = buildSyncOption(content);
+  try {
+    const record: CachedLyricsRecord = {
+      trackId,
+      syncLevel: "word_level",
+      quality: 95,
+      activeProvider: SYNC_PROVIDER_NAME,
+      availableProviders: [option],
+      rawLyrics: content,
+      rawFormat: "richsync",
+      candidate: option.candidate,
+      lastCheckedAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    void linerDb.putLyrics(record);
+  } catch {
+    // cache is an optimisation, never a requirement
+  }
+}
+
+function injectSyncedLyrics(content: string, trackId: string): void {
+  // A sync can finish while the user is listening to another track: the
+  // visible lyrics store belongs to that other track, so only the cache is
+  // written then (coming back to this track loads it from there).
+  if (usePlayerStore.getState().currentTrack?.id !== trackId) {
+    cacheSyncedLyrics(content, trackId);
+    return;
+  }
+  const option = buildSyncOption(content);
   const store = useLyricsStore.getState();
   store.setLyricsState({
     availableProviders: [
@@ -80,23 +111,7 @@ function injectSyncedLyrics(content: string, trackId: string): void {
 
   // best effort: persist the synced candidate so the next visit to this track
   // loads it straight from the lyrics cache instead of re-syncing
-  try {
-    const record: CachedLyricsRecord = {
-      trackId,
-      syncLevel: "word_level",
-      quality: 95,
-      activeProvider: SYNC_PROVIDER_NAME,
-      availableProviders: [option],
-      rawLyrics: content,
-      rawFormat: "richsync",
-      candidate,
-      lastCheckedAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    void linerDb.putLyrics(record);
-  } catch {
-    // cache is an optimisation, never a requirement
-  }
+  cacheSyncedLyrics(content, trackId);
 }
 
 // Visible while the track can still be UPGRADED to a better sync. The parsed
@@ -130,7 +145,7 @@ export function useLyricsSyncAvailable(): boolean {
 }
 
 // The whole engine as one hook: state machine, POST + queued-job polling,
-// per-track invalidation. Consumers render their own shell around it.
+// per-track run tracking. Consumers render their own shell around it.
 function useLyricsSyncEngine(): {
   trackId: string | null;
   syncAvailable: boolean;
@@ -142,6 +157,13 @@ function useLyricsSyncEngine(): {
   const [position, setPosition] = useState<number | null>(null);
   const pollRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
+  // The run that may still be polling, even while another track is on screen.
+  const runRef = useRef<{
+    trackId: string;
+    runId: number;
+    state: SyncState;
+    position: number | null;
+  } | null>(null);
 
   const trackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
   const syncAvailable = useLyricsSyncAvailable();
@@ -155,13 +177,37 @@ function useLyricsSyncEngine(): {
 
   useEffect(() => stopPolling, [stopPolling]);
 
-  // a track change or a sync arriving from elsewhere invalidates any run
+  // Publish a run state to the pill ONLY while that run's track is the one on
+  // screen. A background run keeps its state in runRef and shows it again
+  // when the user comes back to the track.
+  const publish = useCallback(
+    (runTrackId: string, next: SyncState, nextPosition?: number | null) => {
+      const run = runRef.current;
+      if (run && run.trackId === runTrackId) {
+        run.state = next;
+        if (nextPosition !== undefined) run.position = nextPosition;
+      }
+      if (usePlayerStore.getState().currentTrack?.id === runTrackId) {
+        setState(next);
+        if (nextPosition !== undefined) setPosition(nextPosition);
+      }
+    },
+    [],
+  );
+
+  // A track change must NOT cancel an in-flight sync (the queued Evi job keeps
+  // working server-side): coming back to the track restores its run state
+  // instead of making the user click Liner Sync again.
   useEffect(() => {
-    runIdRef.current += 1;
-    stopPolling();
-    setState("idle");
-    setPosition(null);
-  }, [trackId, stopPolling]);
+    const run = runRef.current;
+    if (run && run.trackId === trackId) {
+      setState(run.state);
+      setPosition(run.position);
+    } else {
+      setState("idle");
+      setPosition(null);
+    }
+  }, [trackId]);
 
   useEffect(() => {
     if (state !== "failed" && state !== "none" && state !== "unavailable") {
@@ -174,27 +220,34 @@ function useLyricsSyncEngine(): {
     return () => window.clearTimeout(timer);
   }, [state]);
 
-  const applyAnswer = useCallback(
-    (answer: EngineAnswer, runId: number): boolean => {
-      if (runId !== runIdRef.current) return true; // stale run, abort silently
+  const startSync = useCallback(async () => {
+    const track = usePlayerStore.getState().currentTrack;
+    if (!track?.id || !track.title || !track.artists) return;
+    const runTrackId = track.id;
+    const runId = ++runIdRef.current;
+    stopPolling();
+    runRef.current = {
+      trackId: runTrackId,
+      runId,
+      state: "working",
+      position: null,
+    };
+    setState("working");
+    setPosition(null);
+
+    // A run is superseded when a newer one starts, but a track change alone
+    // never supersedes it.
+    const current = () => runRef.current?.runId === runId;
+    const applyAnswer = (answer: EngineAnswer): boolean => {
+      if (!current()) return true; // superseded run, abort silently
       if (answer.status === "synced" && answer.format === "richsync" && answer.content) {
-        injectSyncedLyrics(answer.content, trackId ?? "");
+        injectSyncedLyrics(answer.content, runTrackId);
         stopPolling();
-        setState("success");
+        publish(runTrackId, "success", null);
         return true;
       }
       return false;
-    },
-    [stopPolling, trackId],
-  );
-
-  const startSync = useCallback(async () => {
-    const track = usePlayerStore.getState().currentTrack;
-    if (!track?.title || !track?.artists) return;
-    const runId = ++runIdRef.current;
-    stopPolling();
-    setState("working");
-    setPosition(null);
+    };
 
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/lyrics-sync`, {
@@ -208,22 +261,22 @@ function useLyricsSyncEngine(): {
         }),
       });
       if (!res.ok) {
-        setState("failed");
+        publish(runTrackId, "failed");
         return;
       }
       const answer = (await res.json()) as EngineAnswer;
-      if (applyAnswer(answer, runId)) return;
+      if (applyAnswer(answer)) return;
 
       if (answer.status === "queued") {
         const pollTitle = answer.song?.title ?? track.title;
         const pollArtist = answer.song?.artist ?? track.artists;
-        setPosition(answer.position ?? null);
+        publish(runTrackId, "working", answer.position ?? null);
         let attempts = 0;
         pollRef.current = window.setInterval(async () => {
           attempts += 1;
-          if (attempts > POLL_MAX_ATTEMPTS || runId !== runIdRef.current) {
+          if (attempts > POLL_MAX_ATTEMPTS || !current()) {
             stopPolling();
-            if (runId === runIdRef.current) setState("failed");
+            if (current()) publish(runTrackId, "failed");
             return;
           }
           try {
@@ -233,14 +286,14 @@ function useLyricsSyncEngine(): {
             );
             if (!pollRes.ok) return;
             const pollAnswer = (await pollRes.json()) as EngineAnswer;
-            if (pollAnswer.status === "synced" && applyAnswer(pollAnswer, runId)) {
+            if (pollAnswer.status === "synced" && applyAnswer(pollAnswer)) {
               return;
             }
             // the engine only says not_found when Evi has nothing queued or
             // timed AND LRCLIB came up empty — waiting longer won't help
             if (pollAnswer.status === "not_found") {
               stopPolling();
-              if (runId === runIdRef.current) setState("none");
+              publish(runTrackId, "none");
               return;
             }
           } catch {
@@ -250,13 +303,13 @@ function useLyricsSyncEngine(): {
         return;
       }
 
-      if (answer.status === "not_found") setState("none");
-      else if (answer.status === "unavailable") setState("unavailable");
-      else setState("failed");
+      if (answer.status === "not_found") publish(runTrackId, "none");
+      else if (answer.status === "unavailable") publish(runTrackId, "unavailable");
+      else publish(runTrackId, "failed");
     } catch {
-      setState("failed");
+      publish(runTrackId, "failed");
     }
-  }, [applyAnswer, stopPolling]);
+  }, [publish, stopPolling]);
 
   return { trackId, syncAvailable, state, position, startSync };
 }
