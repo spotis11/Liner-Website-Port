@@ -1995,6 +1995,9 @@ class PlayerEngine {
         } else if (event.type === "provider" && event.status === "found") {
           const candidate = event.candidate;
           const currentStore = useLyricsStore.getState();
+          // The user's synced text is an explicit choice: a late provider from
+          // the server waterfall must not switch the active text away from it.
+          if (currentStore.activeProvider === "Evi Sync") continue;
           const option = {
             provider: candidate.provider,
             syncLevel: candidate.syncLevel,
@@ -2075,7 +2078,20 @@ class PlayerEngine {
             `provider ${event.provider} error: ${event.message}`,
           );
         } else if (event.type === "done") {
-          if (bestCandidate && shouldCacheLyricsCandidate(bestCandidate)) {
+          // a record the user locked (Liner Sync) is authoritative: the
+          // waterfall's "best" candidate must not downgrade it
+          const heldLocked =
+            useLyricsStore.getState().activeProvider === "Evi Sync" ||
+            Boolean(
+              ((await linerDb.getLyrics(trackId).catch(() => null)) as {
+                userLocked?: boolean;
+              } | null)?.userLocked,
+            );
+          if (
+            bestCandidate &&
+            shouldCacheLyricsCandidate(bestCandidate) &&
+            !heldLocked
+          ) {
             const currentProviders =
               useLyricsStore.getState().availableProviders;
             lyricsCache.set(trackId, bestCandidate, currentProviders);

@@ -3,6 +3,7 @@ import { CheckFill, Refresh1Line } from "@mingcute/react";
 import { Notch } from "@/shared/ui";
 import logo from "@/assets/logo.svg";
 import { useLyricsStore, type LyricsProviderOption } from "../store/lyricsStore";
+import { lyricsCache } from "../store/lyricsCache";
 import { linerDb, type CachedLyricsRecord } from "@/shared/storage";
 import { getApiBaseUrl } from "@/shared/api/baseUrl";
 import { usePlayerStore } from "@/features/player/store/playerStore";
@@ -70,6 +71,9 @@ function buildSyncOption(content: string): LyricsProviderOption {
 
 function cacheSyncedLyrics(content: string, trackId: string): void {
   const option = buildSyncOption(content);
+  // Keep the in-memory cache in step: fetchLyricsForTrack prefers it over the
+  // DB record, so a stale lrclib item would hide Evi Sync on the next load.
+  lyricsCache.set(trackId, option.candidate, [option]);
   try {
     const record: CachedLyricsRecord = {
       trackId,
@@ -80,6 +84,9 @@ function cacheSyncedLyrics(content: string, trackId: string): void {
       rawLyrics: content,
       rawFormat: "richsync",
       candidate: option.candidate,
+      // the user asked for this text explicitly: a later server refresh must
+      // not downgrade it back to the provider waterfall's answer
+      userLocked: true,
       lastCheckedAt: Date.now(),
       updatedAt: Date.now(),
     };
