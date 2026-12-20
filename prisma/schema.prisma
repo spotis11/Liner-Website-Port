@@ -220,6 +220,20 @@ model TotpFactor {
   updatedAt DateTime  @updatedAt
 }
 
+// A person can be addressed by several identities (website email/username,
+// upstream Liner username/email, different devices). Each alias points at the
+// ONE canonical TotpFactor subject, so the same authenticator entry verifies
+// a sign-in from anywhere instead of creating a new secret per device.
+model TotpAlias {
+  id        String   @id @default(cuid())
+  alias     String   @unique
+  subject   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([subject])
+}
+
 // Bearer sessions minted by /api/auth/* — the client stores the raw tokens,
 // the database only ever keeps sha256 hashes of them.
 model Session {

@@ -52,6 +52,67 @@ export interface TotpIdentity {
   subject: string;
   /** Human label for the authenticator entry ("Liner:you@example.com"). */
   label: string;
+  /** Stable email/username keys shared by every device and sign-in method. */
+  aliases: string[];
+}
+
+/** Normalise an identity key so the same person resolves to one factor. */
+export function totpAliases(email?: string | null, username?: string | null): string[] {
+  const out: string[] = [];
+  const e = String(email ?? "").trim().toLowerCase();
+  const u = String(username ?? "").trim().toLowerCase();
+  if (e) out.push(`email:${e}`);
+  if (u) out.push(`username:${u}`);
+  return out;
+}
+
+async function enabledFactorSubject(subject: string, includePending = false): Promise<string | null> {
+  const factor = await db.totpFactor.findUnique({ where: { subject } });
+  if (!factor?.secret) return null;
+  if (factor.enabledAt || includePending) return subject;
+  return null;
+}
+
+/**
+ * Find the ONE canonical factor for a person from any device / sign-in method.
+ * Direct subjects win; alias rows (email/username) let a factor created on a
+ * phone be found when the same person signs in from a laptop via the Liner
+ * relay instead of the website account.
+ */
+export async function findTotpSubject(
+  candidates: { subjects?: string[]; aliases?: string[]; includePending?: boolean } = {},
+): Promise<string | null> {
+  for (const subject of candidates.subjects ?? []) {
+    if (!subject) continue;
+    const hit = await enabledFactorSubject(subject, candidates.includePending);
+    if (hit) {
+      // Backfill aliases for factors created before alias rows existed: the
+      // first sign-in on the original device binds email/username to the
+      // factor so the next device/method finds the same secret.
+      const aliases = (candidates.aliases ?? []).filter(Boolean);
+      if (aliases.length) await rememberAliases(aliases, hit);
+      return hit;
+    }
+  }
+  const aliases = (candidates.aliases ?? []).filter(Boolean);
+  if (!aliases.length) return null;
+  const row = await db.totpAlias.findFirst({ where: { alias: { in: aliases } } });
+  if (!row) return null;
+  return enabledFactorSubject(row.subject, candidates.includePending);
+}
+
+async function rememberAliases(aliases: string[], subject: string): Promise<void> {
+  for (const alias of aliases) {
+    try {
+      await db.totpAlias.upsert({
+        where: { alias },
+        create: { alias, subject },
+        update: { subject },
+      });
+    } catch {
+      // another device raced us; its binding is as good as ours
+    }
+  }
 }
 
 /**
@@ -71,9 +132,13 @@ export async function resolveTotpIdentity(
       where: { id: identity.accountId },
       select: { email: true, username: true },
     });
+    const aliases = totpAliases(account?.email, account?.username);
+    const own = accountSubject(identity.accountId);
+    const shared = await findTotpSubject({ subjects: [own], aliases, includePending: true });
     return {
-      subject: accountSubject(identity.accountId),
+      subject: shared ?? own,
       label: account?.email ?? account?.username ?? identity.accountId,
+      aliases,
     };
   }
   try {
@@ -92,15 +157,19 @@ export async function resolveTotpIdentity(
     });
     if (!res.ok) return null;
     const answer = (await res.json().catch(() => null)) as
-      | { user?: unknown; username?: unknown; id?: unknown }
+      | { user?: unknown; username?: unknown; id?: unknown; email?: unknown }
       | null;
     const user = answer?.user ?? answer;
-    const subject = upstreamSubject(user);
-    if (!subject) return null;
-    const label =
-      (user as { username?: unknown })?.username ??
-      subject.slice("upstream:".length);
-    return { subject, label: String(label) };
+    const own = upstreamSubject(user);
+    if (!own) return null;
+    const u = user as { username?: unknown; email?: unknown };
+    const aliases = totpAliases(
+      typeof u.email === "string" ? u.email : undefined,
+      typeof u.username === "string" ? u.username : undefined,
+    );
+    const subject = (await findTotpSubject({ subjects: [own], aliases, includePending: true })) ?? own;
+    const label = u.username ?? subject.slice("upstream:".length);
+    return { subject, label: String(label), aliases };
   } catch {
     return null;
   }
@@ -114,9 +183,16 @@ export async function isTotpEnabled(subject: string): Promise<boolean> {
 export async function startTotpSetup(
   identity: TotpIdentity,
 ): Promise<{ secret: string; otpauthUrl: string }> {
-  const factor = await db.totpFactor.findUnique({
-    where: { subject: identity.subject },
+  // Reuse any factor already bound to this person (possibly created on a
+  // different device or through a different sign-in method). One authenticator
+  // entry must work everywhere — never mint a second secret per device.
+  const shared = await findTotpSubject({
+    subjects: [identity.subject],
+    aliases: identity.aliases,
+    includePending: true,
   });
+  const subject = shared ?? identity.subject;
+  const factor = await db.totpFactor.findUnique({ where: { subject } });
   if (factor?.enabledAt) {
     throw new TotpError(409, "TOTP_ALREADY_ON", "The authenticator is already on.");
   }
@@ -125,10 +201,9 @@ export async function startTotpSetup(
   // dialog open would silently invalidate that entry there.
   const secret = factor?.secret ?? generateTotpSecret();
   if (!factor) {
-    await db.totpFactor.create({
-      data: { subject: identity.subject, secret },
-    });
+    await db.totpFactor.create({ data: { subject, secret } });
   }
+  await rememberAliases(identity.aliases, subject);
   return { secret, otpauthUrl: totpUri(secret, identity.label) };
 }
 

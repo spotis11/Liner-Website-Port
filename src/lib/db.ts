@@ -277,6 +277,17 @@ const SCHEMA_DDL: string[] = [
   "updatedAt" DATETIME NOT NULL
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "TotpFactor_subject_key" ON "TotpFactor"("subject")`,
+  // Alias -> canonical factor subject, so one Google Authenticator entry is
+  // found from any device / sign-in method.
+  `CREATE TABLE IF NOT EXISTS "TotpAlias" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "alias" TEXT NOT NULL,
+  "subject" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "TotpAlias_alias_key" ON "TotpAlias"("alias")`,
+  `CREATE INDEX IF NOT EXISTS "TotpAlias_subject_idx" ON "TotpAlias"("subject")`,
 ]
 
 // Column additions for pre-existing tables: SQLite has no ADD COLUMN IF NOT
@@ -504,6 +515,8 @@ const MIRROR_TABLES = [
   // Google Authenticator factors: without these in the mirror a redeploy
   // silently turns 2FA off and the account tab offers "Set up" again.
   'totpFactor',
+  // alias rows bind email/username to the factor, so they must survive too
+  'totpAlias',
 ] as const
 
 /** FK-safe restore order (children after their parents). */
@@ -527,6 +540,7 @@ const RESTORE_ORDER: readonly string[] = [
   'accountPlaylistItem',
   // no foreign keys; restore last so nothing else can fail on it
   'totpFactor',
+  'totpAlias',
 ]
 
 function dbMirrorPath(): string | null {

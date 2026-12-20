@@ -19,8 +19,9 @@ import {
 } from "@/lib/lyricsIdResolver";
 import { emailFromAuthBody, maskEmail } from "@/lib/otp";
 import {
-  isTotpEnabled,
+  findTotpSubject,
   sealTotpChallenge,
+  totpAliases,
   upstreamSubject,
 } from "@/lib/totpFactor";
 
@@ -339,11 +340,17 @@ async function upstreamAuthWithTotpGate(
     });
   }
   const email = emailFromAuthBody(bodyBytes);
-  // AUTHENTICATOR GATE: a confirmed TOTP factor on this Liner identity. The
-  // upstream answer is vaulted in a sealed challenge; /api/auth/totp/verify
-  // releases it after the code checks out.
-  const subject = upstreamSubject(answer.user);
-  if (subject && (await isTotpEnabled(subject))) {
+  const user = (answer.user ?? {}) as { username?: unknown; email?: unknown };
+  const subject = await findTotpSubject({
+    subjects: [upstreamSubject(answer.user)].filter(
+      (s): s is string => typeof s === "string",
+    ),
+    aliases: totpAliases(
+      email ?? (typeof user.email === "string" ? user.email : undefined),
+      typeof user.username === "string" ? user.username : undefined,
+    ),
+  });
+  if (subject) {
     const { challengeId, expiresAt } = await sealTotpChallenge(
       subject,
       answerText,

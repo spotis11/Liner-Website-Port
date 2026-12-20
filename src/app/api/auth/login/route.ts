@@ -9,9 +9,9 @@ import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
 import { maskEmail } from "@/lib/otp";
 import {
-  accountSubject,
-  isTotpEnabled,
+  findTotpSubject,
   sealTotpChallenge,
+  totpAliases,
 } from "@/lib/totpFactor";
 
 export const runtime = "nodejs";
@@ -33,12 +33,17 @@ export async function POST(req: NextRequest) {
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
     };
-    // AUTHENTICATOR GATE: when the account carries a confirmed TOTP factor,
-    // the code from the authenticator app is the second factor. The session is
-    // vaulted in the sealed challenge and /api/auth/totp/verify releases it.
-    if (await isTotpEnabled(accountSubject(account.id))) {
+    // AUTHENTICATOR GATE: one factor per person, stored in the database and
+    // shared by every device / sign-in method. An alias match (email or
+    // username) finds a factor created on another device or via the Liner
+    // relay, so the same Google Authenticator entry works everywhere.
+    const subject = await findTotpSubject({
+      subjects: [`account:${account.id}`],
+      aliases: totpAliases(account.email, account.username),
+    });
+    if (subject) {
       const { challengeId, expiresAt } = await sealTotpChallenge(
-        accountSubject(account.id),
+        subject,
         JSON.stringify(answerBody),
       );
       return NextResponse.json({
