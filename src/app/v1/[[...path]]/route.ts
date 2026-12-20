@@ -17,13 +17,7 @@ import {
   isUpstreamTrackId,
   resolveUpstreamTrackId,
 } from "@/lib/lyricsIdResolver";
-import {
-  emailFromAuthBody,
-  emailOtpGateEnabled,
-  maskEmail,
-  OtpError,
-  startOtpChallenge,
-} from "@/lib/otp";
+import { emailFromAuthBody, maskEmail } from "@/lib/otp";
 import {
   isTotpEnabled,
   sealTotpChallenge,
@@ -313,20 +307,17 @@ async function forward(
 }
 
 /**
- * EMAIL OTP GATE — upstream login/register interception. The upstream answer
- * (real tokens + user) is vaulted into EmailOtp and a 6-digit code is emailed
- * to the account's inbox; the client only receives the challenge. Only
- * /api/auth/otp/verify releases the vaulted answer, after the code check.
- * Owner order 2026-12-08: nobody signs in (or finishes registering) until
- * they receive the code from their email.
+ * AUTHENTICATOR GATE — upstream login interception. Email codes are gone.
+ * If the person has a confirmed TOTP factor, the upstream answer is vaulted
+ * in a sealed challenge and /api/auth/totp/verify releases it after the app
+ * code checks out.
  */
-async function upstreamAuthWithOtpGate(
+async function upstreamAuthWithTotpGate(
   req: NextRequest,
-  route: "auth/login" | "auth/register",
   search: string,
   bodyBytes: ArrayBuffer | null,
 ): Promise<Response> {
-  const res = await forward(req, `/v1/${route}${search}`, bodyBytes);
+  const res = await forward(req, `/v1/auth/login${search}`, bodyBytes);
   if (res.status !== 200) return res;
   const contentType = res.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return res;
@@ -348,71 +339,29 @@ async function upstreamAuthWithOtpGate(
     });
   }
   const email = emailFromAuthBody(bodyBytes);
-  // AUTHENTICATOR GATE: a confirmed TOTP factor on this Liner identity
-  // replaces the emailed code. The upstream answer is vaulted in a sealed
-  // challenge; /api/auth/totp/verify releases it after the code checks out.
-  if (route === "auth/login") {
-    const subject = upstreamSubject(answer.user);
-    if (subject && (await isTotpEnabled(subject))) {
-      const { challengeId, expiresAt } = await sealTotpChallenge(
-        subject,
-        answerText,
-      );
-      return NextResponse.json({
-        otpRequired: true,
-        method: "totp",
-        purpose: "login",
-        challengeId,
-        maskedEmail: email ? maskEmail(email) : "authenticator",
-        expiresAt,
-        resendAvailableAt: expiresAt,
-      });
-    }
-  }
-  if (!email) {
-    // cannot gate a session we cannot bind to an inbox — pass through
-    // (only the SPA and e2e bodies carry email; other clients keep working)
-    return new NextResponse(answerText, {
-      status: res.status,
-      headers: { "content-type": contentType },
-    });
-  }
-  try {
-    const challenge = await startOtpChallenge({
-      email,
-      purpose: route === "auth/register" ? "register" : "login",
-      kind: "upstream",
-      payload: answerText,
-      ip:
-        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        req.headers.get("x-real-ip") ||
-        null,
-      userAgent: req.headers.get("user-agent"),
-    });
-    return NextResponse.json({ otpRequired: true, ...challenge });
-  } catch (err) {
-    if (err instanceof OtpError) {
-      return NextResponse.json(
-        {
-          error: err.message,
-          message: err.message,
-          code: err.code,
-          ...(err.extra ? { details: err.extra, ...err.extra } : {}),
-        },
-        { status: err.status },
-      );
-    }
-    // unexpected failure — the requested behaviour is a HARD gate: never
-    // hand over a session the code path did not guard
-    console.error(`[v1/${route}] otp gate crashed:`, err);
-    return NextResponse.json(
-      {
-        error: "Verification is temporarily unavailable. Try again shortly.",
-        code: "otp_unavailable",
-      },
-      { status: 500 },
+  // AUTHENTICATOR GATE: a confirmed TOTP factor on this Liner identity. The
+  // upstream answer is vaulted in a sealed challenge; /api/auth/totp/verify
+  // releases it after the code checks out.
+  const subject = upstreamSubject(answer.user);
+  if (subject && (await isTotpEnabled(subject))) {
+    const { challengeId, expiresAt } = await sealTotpChallenge(
+      subject,
+      answerText,
     );
+    return NextResponse.json({
+      otpRequired: true,
+      method: "totp",
+      purpose: "login",
+      challengeId,
+      maskedEmail: email ? maskEmail(email) : "authenticator",
+      expiresAt,
+      resendAvailableAt: expiresAt,
+    });
   }
+  return new NextResponse(answerText, {
+    status: res.status,
+    headers: { "content-type": contentType },
+  });
 }
 
 /** Website-mode anonymous forward: catalog etc., with tokens stripped. */
@@ -1722,16 +1671,9 @@ async function handle(
   if (route === "auth/verify") {
     return passthrough(req, `/v1/${route}${url.search}`, bodyBytes);
   }
-  // EMAIL OTP GATE (owner order 2026-12-08): upstream accepted the password,
-  // but the session answer is VAULTED and a 6-digit code goes to the inbox —
-  // the client gets { otpRequired, challengeId, ... } and only /api/auth/otp/
-  // verify hands the real answer back. Registration takes the same gate.
-  if (
-    (route === "auth/login" || route === "auth/register") &&
-    req.method === "POST" &&
-    emailOtpGateEnabled()
-  ) {
-    return upstreamAuthWithOtpGate(req, route, url.search, bodyBytes);
+  // Authenticator gate: only when a TOTP factor exists. No email codes.
+  if (route === "auth/login" && req.method === "POST") {
+    return upstreamAuthWithTotpGate(req, url.search, bodyBytes);
   }
   const forwarded = await forward(
     req,

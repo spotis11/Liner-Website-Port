@@ -7,7 +7,6 @@ import {
 import { issueWebsiteOwnerCookie } from "@/lib/websiteCookie";
 import { recoveryTokenFor } from "@/lib/websiteRecovery";
 import { scheduleDbMirror } from "@/lib/db";
-import { OtpError, startOtpChallenge, emailOtpGateEnabled } from "@/lib/otp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,52 +35,13 @@ export async function POST(req: NextRequest) {
       accessTokenExpiresAt: session.accessTokenExpiresAt,
       user: toPublicUser(account),
     };
-    // EMAIL OTP GATE (owner order 2026-12-08, switched off 2026-12-09 until
-    // the owner says otherwise): registration is only finished once the
-    // emailed 6-digit code is verified. With the gate off the session is
-    // handed over directly, exactly like before the gate existed.
-    if (!emailOtpGateEnabled()) {
-      const response = NextResponse.json(answerBody);
-      issueWebsiteOwnerCookie(response, account.id, account.username);
-      scheduleDbMirror();
-      return response;
-    }
-    try {
-      const challenge = await startOtpChallenge({
-        email: account.email ?? "",
-        purpose: "register",
-        kind: "website",
-        payload: JSON.stringify(answerBody),
-        ip:
-          req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-          req.headers.get("x-real-ip") ||
-          null,
-        userAgent: req.headers.get("user-agent"),
-      });
-      return NextResponse.json({ otpRequired: true, ...challenge });
-    } catch (otpError) {
-      if (otpError instanceof OtpError) throw otpError;
-      console.error("[auth/register] otp gate crashed:", otpError);
-      return NextResponse.json(
-        {
-          error: "Verification is temporarily unavailable. Try again shortly.",
-          code: "otp_unavailable",
-        },
-        { status: 500 },
-      );
-    }
+    // Email codes are gone: the authenticator is the only second factor, and
+    // it is enforced at sign-in, not at registration.
+    const response = NextResponse.json(answerBody);
+    issueWebsiteOwnerCookie(response, account.id, account.username);
+    scheduleDbMirror();
+    return response;
   } catch (error) {
-    if (error instanceof OtpError) {
-      return NextResponse.json(
-        {
-        error: error.message,
-        message: error.message,
-        code: error.code,
-        ...(error.extra ? { details: error.extra, ...error.extra } : {}),
-      },
-        { status: error.status },
-      );
-    }
     if (error instanceof WebsiteAuthError) {
       return NextResponse.json(
         { error: error.message, code: error.code },

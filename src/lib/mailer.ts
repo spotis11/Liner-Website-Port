@@ -6,9 +6,7 @@ import {
   MAIL_FROM,
   MAIL_PUBLIC_BASE_URL,
   renderBannedEmail,
-  renderOtpEmail,
   renderWelcomeEmail,
-  OtpEmailKind,
 } from "@/lib/emailTemplates";
 
 /**
@@ -418,45 +416,6 @@ export async function deliverBannedEmail(
     text: content.text,
     replyTo: LINER_APPEAL_EMAIL,
   });
-}
-
-/**
- * Send the one-time-code mail for the sign-in / registration gate.
- *
- * Unlike welcome/ban mail there is NO dedupe contract here — every code is a
- * fresh, single-use secret, and the EmailOtp row (cooldown + TTL + attempt
- * cap) is what bounds the send rate, not the EmailLog. Delivered from the
- * owner's system identity (linersystem2026@gmail.com via SMTP_USER — see
- * OTP_MAIL_FROM). Never throws; the caller turns a non-ok result into the
- * hard-gate CODE_SEND_FAILED answer.
- */
-export async function sendOtpEmail(input: {
-  email: string;
-  code: string;
-  purpose: OtpEmailKind;
-  minutes: number;
-}): Promise<SendResult> {
-  try {
-    const content = renderOtpEmail({
-      code: input.code,
-      kind: input.purpose,
-      minutes: input.minutes,
-    });
-    const result = await sendEmail({
-      to: input.email,
-      subject: content.subject,
-      html: content.html,
-      text: content.text,
-      from: content.from,
-    });
-    if (!result.ok) {
-      console.warn(`[otp] mail send failed: ${result.error}`);
-    }
-    return result;
-  } catch (err) {
-    console.warn("[otp] mail delivery crashed:", err);
-    return { ok: false, error: "send_failed" };
-  }
 }
 
 /**
