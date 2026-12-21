@@ -13,14 +13,15 @@
   const DIRECT = /^\/v1\/auth\/(login|register)(\?|$)/;
   const orig = window.fetch.bind(window);
 
-  function targetOf(input) {
+  function targetOf(input, init) {
     try {
       const raw = typeof input === "string" ? input : input && input.url;
       if (!raw) return null;
       const u = new URL(raw, location.href);
       if (u.origin === UPSTREAM) return null; // never rewrite itself
       if (!DIRECT.test(u.pathname + u.search)) return null;
-      const method = String((input && input.method) || "GET").toUpperCase();
+      // a string URL carries its method in init; a Request carries it itself
+      const method = String((input && input.method) || (init && init.method) || "GET").toUpperCase();
       if (method !== "POST") return null;
       return { path: u.pathname + u.search, url: UPSTREAM + u.pathname + u.search };
     } catch (_) {
@@ -29,7 +30,7 @@
   }
 
   window.fetch = async function (input, init) {
-    const t = targetOf(input);
+    const t = targetOf(input, init);
     if (!t) return orig(input, init);
     // Keep a usable copy for the relay fallback: a Request body can only be
     // consumed once.
