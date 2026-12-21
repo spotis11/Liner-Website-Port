@@ -326,6 +326,26 @@ async function upstreamAuthWithTotpGate(
   const res = await forwardWithService(req, `/v1/auth/login${search}`, bodyBytes, {
     retryOnAuth: false,
   });
+  if (res.status === 503) {
+    const blockedText = await res.text().catch(() => "");
+    if (blockedText.includes("UPSTREAM_BLOCKED")) {
+      return NextResponse.json(
+        {
+          error:
+            "Liner's upstream is blocking automated sign-in (Cloudflare challenge). " +
+            "Sign in with your OpenChess website account instead, or use the Liner desktop app.",
+          code: "UPSTREAM_BLOCKED",
+        },
+        { status: 503 },
+      );
+    }
+    return new NextResponse(blockedText, {
+      status: res.status,
+      headers: {
+        "content-type": res.headers.get("content-type") ?? "text/plain",
+      },
+    });
+  }
   if (res.status !== 200) return res;
   const contentType = res.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return res;
@@ -461,13 +481,6 @@ async function forwardWithService(
   };
   try {
     let upstream = await attempt(token);
-    console.log(
-      "[v1] service forward",
-      path,
-      "token=" + Boolean(token),
-      "status=" + upstream.status,
-      "ct=" + upstream.headers.get("content-type"),
-    );
     if ((upstream.status === 401 || upstream.status === 403) && opts.retryOnAuth !== false) {
       // cached service bearer expired upstream-side — re-mint once and retry
       const fresh = await refreshServiceLinerToken();
