@@ -1,13 +1,13 @@
-// Browser-side auth proxy for Liner sign-in.
+// Browser-side auth proxy for Liner sign-in (v2).
 //
 // The relay's POST /v1/auth/login and /v1/auth/register are answered by a
 // Cloudflare managed challenge when the request comes from the server's
 // datacenter IP (503 UPSTREAM_BLOCKED). A real browser can clear that
 // challenge, and api.tryliner.fun's CORS policy already allows this origin
-// (verified: preflight echoes access-control-allow-origin and the signing
-// headers), so those two calls are sent straight to the upstream from the
-// browser. If the direct call fails (network, WAF, CORS) the request is
-// retried through the relay exactly as before - this shim can only help.
+// and the signing headers, so those two calls are sent straight to the
+// upstream from the browser. If the direct call fails (network, WAF, CORS)
+// the request is retried through the relay exactly as before - this shim can
+// only help.
 (() => {
   const UPSTREAM = "https://api.tryliner.fun";
   const DIRECT = /^\/v1\/auth\/(login|register)(\?|$)/;
@@ -39,9 +39,24 @@
       if (typeof input !== "string" && input && typeof input.clone === "function") {
         fallbackInput = input.clone();
       }
-      const direct = typeof input === "string"
-        ? await orig(t.url, init)
-        : await orig(new Request(t.url, input), init);
+      // The app asks for credentials: 'include', but api.tryliner.fun does not
+      // send Access-Control-Allow-Credentials, so the browser rejects the
+      // response. Cookies are not needed for a password login - ask without
+      // them so the CORS check passes.
+      let direct;
+      if (typeof input === "string") {
+        direct = await orig(t.url, { ...(init || {}), credentials: "omit", mode: "cors" });
+      } else {
+        const body = input.body ? await input.clone().arrayBuffer() : undefined;
+        direct = await orig(t.url, {
+          method: input.method,
+          headers: input.headers,
+          body,
+          credentials: "omit",
+          mode: "cors",
+          redirect: input.redirect,
+        });
+      }
       // 403/503 = Cloudflare challenge; anything else (200, 401 bad password,
       // 400 validation) is a real upstream answer the app must see.
       if (direct.status !== 403 && direct.status !== 503) {
