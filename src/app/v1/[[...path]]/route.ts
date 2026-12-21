@@ -308,6 +308,67 @@ async function forward(
 }
 
 /**
+ * forward() + the upstream request signature. The WAF judges datacenter
+ * egress by the client signature, so an unsigned relayed POST comes back as a
+ * Cloudflare HTML challenge (surfaced as 503 UPSTREAM_BLOCKED) - that is what
+ * broke /v1/auth/login. Same headers as forwardWithService, but WITHOUT the
+ * service bearer: the login body carries the user's own credentials.
+ */
+async function forwardSigned(
+  req: NextRequest,
+  path: string,
+  bodyBytes: ArrayBuffer | null,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
+  const bodyText =
+    bodyBytes && bodyBytes.byteLength > 0
+      ? new TextDecoder().decode(bodyBytes)
+      : null;
+  try {
+    const headers = upstreamHeaders(req);
+    const signature = signUpstreamRequest(req.method, path, bodyText);
+    headers.set("x-liner-signature", signature["x-liner-signature"]);
+    headers.set("x-liner-timestamp", signature["x-liner-timestamp"]);
+    headers.set("x-liner-nonce", signature["x-liner-nonce"]);
+    if (!headers.has("x-client-version")) headers.set("x-client-version", "1.0.4-desktop");
+    if (!headers.has("x-platform")) headers.set("x-platform", "web");
+    const upstream = await fetch(`${UPSTREAM}${path}`, {
+      method: req.method,
+      headers,
+      body: bodyBytes && bodyBytes.byteLength > 0 ? bodyBytes : undefined,
+      signal: controller.signal,
+      redirect: "manual",
+    });
+    const body = await upstream.arrayBuffer();
+    const contentType = upstream.headers.get("content-type");
+    if (contentType?.includes("text/html")) {
+      return NextResponse.json(
+        { error: "Upstream unavailable.", code: "UPSTREAM_BLOCKED" },
+        { status: upstream.status === 403 ? 503 : upstream.status },
+      );
+    }
+    const res = new NextResponse(body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+    });
+    if (contentType) res.headers.set("content-type", contentType);
+    for (const name of ["date", "x-request-id", "retry-after"] as const) {
+      const value = upstream.headers.get(name);
+      if (value) res.headers.set(name, value);
+    }
+    return res;
+  } catch {
+    return NextResponse.json(
+      { error: "Upstream unreachable.", code: "UPSTREAM_UNREACHABLE" },
+      { status: 503 },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * AUTHENTICATOR GATE — upstream login interception. Email codes are gone.
  * If the person has a confirmed TOTP factor, the upstream answer is vaulted
  * in a sealed challenge and /api/auth/totp/verify releases it after the app
@@ -318,7 +379,7 @@ async function upstreamAuthWithTotpGate(
   search: string,
   bodyBytes: ArrayBuffer | null,
 ): Promise<Response> {
-  const res = await forward(req, `/v1/auth/login${search}`, bodyBytes);
+  const res = await forwardSigned(req, `/v1/auth/login${search}`, bodyBytes);
   if (res.status !== 200) return res;
   const contentType = res.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return res;
