@@ -461,6 +461,13 @@ async function forwardWithService(
   };
   try {
     let upstream = await attempt(token);
+    console.log(
+      "[v1] service forward",
+      path,
+      "token=" + Boolean(token),
+      "status=" + upstream.status,
+      "ct=" + upstream.headers.get("content-type"),
+    );
     if ((upstream.status === 401 || upstream.status === 403) && opts.retryOnAuth !== false) {
       // cached service bearer expired upstream-side — re-mint once and retry
       const fresh = await refreshServiceLinerToken();
