@@ -272,11 +272,57 @@ function betaRequiredResponse(): Response {
   });
 }
 
+// Explicit sign-out suppression: clearAuthSession() dispatches auth:changed
+// BEFORE awaiting /api/auth/logout, so the SPA's initialize() tries to
+// auto-recover via POST /api/auth/recover using the still-present recovery
+// bundle — immediately signing the guest/Discord user back in. Flag the
+// sign-out in sessionStorage and refuse recovery calls until the next login.
+const SIGNED_OUT_KEY = "liner_web_signed_out";
+const RECOVERY_KEY = "liner_account_recovery_v1";
+
+function isLogoutCall(url: string): boolean {
+  return /\/(api|v1)\/auth\/logout(\?|$)/.test(url);
+}
+
+function isRecoveryCall(url: string): boolean {
+  return /\/api\/auth\/recover(\?|$)/.test(url);
+}
+
+function isSignInCall(url: string): boolean {
+  return /\/(api|v1)\/auth\/(guest|login|register|discord|oauth)(\/|\?|$)/.test(url);
+}
+
+function noteSignedOut(): void {
+  try {
+    sessionStorage.setItem(SIGNED_OUT_KEY, "1");
+    localStorage.removeItem(RECOVERY_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function noteSignedIn(): void {
+  try {
+    sessionStorage.removeItem(SIGNED_OUT_KEY);
+    localStorage.removeItem(RECOVERY_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 function installWebFetchProxy(): void {
   if (typeof window === "undefined" || typeof window.fetch === "undefined") return;
   const originalFetch = window.fetch.bind(window);
 
   const withGuards = async (rawUrl: string, run: () => Promise<Response>): Promise<Response> => {
+    if (isRecoveryCall(rawUrl) && sessionStorage.getItem(SIGNED_OUT_KEY) === "1") {
+      return new Response(JSON.stringify({ error: "Signed out." }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (isLogoutCall(rawUrl)) noteSignedOut();
+    if (isSignInCall(rawUrl)) noteSignedIn();
     // refresh backoff (BETA_REQUIRED flood)
     if (isRefreshCall(rawUrl)) {
       if (Date.now() < refreshBackoffUntil) {
@@ -1333,7 +1379,9 @@ async function guestLogin(): Promise<void> {
     accessTokenExpiresAt: data.accessTokenExpiresAt,
     user: data.user,
   };
+  noteSignedIn();
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  window.dispatchEvent(new CustomEvent("auth:changed"));
   window.location.reload();
 }
 
@@ -1362,10 +1410,12 @@ function consumeDiscordFragment(): boolean {
   } catch {
     user = null;
   }
+  noteSignedIn();
   localStorage.setItem(
     SESSION_KEY,
     JSON.stringify({ accessToken: at, refreshToken: rt, accessTokenExpiresAt: exp, user }),
   );
+  window.dispatchEvent(new CustomEvent("auth:changed"));
   history.replaceState(null, "", window.location.pathname + "#/");
   window.location.reload();
   return true;
