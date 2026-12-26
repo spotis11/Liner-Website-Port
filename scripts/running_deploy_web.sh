@@ -7,9 +7,11 @@
 set -euo pipefail
 
 API="${RUNNING_API_URL:-https://running.sh}/api/v1"
-TOKEN=$(cat /home/z/my-project/.secrets/running_token)
+# repo root = the directory this script lives in (scripts/) + one up — the
+# deploy works from any checkout, not only the original absolute path
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TOKEN=$(cat "$ROOT/.secrets/running_token")
 rs() { curl -sS -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" "$@"; }
-ROOT=/home/z/my-project
 STG=/tmp/liner-web-staging
 
 envval() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' | tr -d ' '; }
@@ -141,10 +143,10 @@ rs -X PATCH "$API/services/$S" \
 #    2026-11-16 workspace rebuild stay ABSENT so the runtime degrades exactly
 #    as designed, never on empty strings); DATABASE_URL points at the
 #    container path (the sandbox path is what .env carries locally)
-python3 - > /tmp/liner-web-vars.json << 'PYEOF'
-import json, re
+python3 - "$ROOT/.env" > /tmp/liner-web-vars.json << 'PYEOF'
+import json, re, sys
 env = {}
-for line in open("/home/z/my-project/.env"):
+for line in open(sys.argv[1]):
     m = re.match(r"^([A-Z_]+)=(.*)$", line.strip())
     if m:
         env[m.group(1)] = m.group(2).strip().strip('"')
