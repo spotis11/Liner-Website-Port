@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.6",
+    date: "2026-12-26",
+    title: "AI Translate returns beside Liner Sync — real Google sign-in — safer Discord RPC",
+    entries: [
+      {
+        type: "added",
+        text: "AI Translate is back in the fullscreen player. It sits beside the Liner Sync pill while that is shown (untimed lyrics): the two chips share the corner row. When Liner Sync is absent — the lyrics are syllable-synced and need no sync button — AI Translate takes its place in the corner alone. The translate panel works as before: Liner AI or Google, synced to the song.",
+      },
+      {
+        type: "fixed",
+        text: "Google sign-in actually signs you in. The button now runs the real tryliner.fun Google flow — a fresh OAuth attempt is created on every click (the same client and callback the official site uses), Google opens in a new tab, and the tokens arrive in this tab automatically. The old behavior (a stale link, \"invalid or expired\") is gone: nothing is pasted or reused anymore.",
+      },
+      {
+        type: "changed",
+        text: "Discord RPC (user-token method) got safer. The gateway session now identifies exactly like the official desktop client instead of a custom \"Liner Web\" browser string — the classic flag that got tokens checked. Reconnects back off politely with jitter, server delays are respected, and rejected tokens are never retried on a loop. The unofficial-method warning in Settings stays: user tokens remain against Discord's ToS.",
+      },
+    ],
+  },
+  {
     version: "2.6.5",
     date: "2026-12-09",
     title: "Miniplayer is back in Playback settings",
