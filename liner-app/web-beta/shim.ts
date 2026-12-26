@@ -1534,6 +1534,204 @@ function consumeDiscordFragment(): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// fan sessions: Google sign-in through tryliner's own OAuth attempt flow
+//
+// Liner's Google OAuth lives on the dedicated auth host and Google's
+// redirect_uri is pinned to auth.tryliner.fun's callback — this website can
+// never complete the flow with its own client, and a captured authorize url
+// goes stale ("invalid or expired") because its state is session-bound. The
+// flow's TOKENS however are not bound to the redirect: the client creates an
+// attempt (secret hash in → authorizeUrl out), the user consents on Google,
+// and the client polls the attempt with its secret until it turns signed_in
+// and hands over the Liner tokens. The shim rides exactly that flow — the
+// same client_id and redirect_uri the official site uses — through the
+// same-origin /api/fetch relay (auth.tryliner.fun is allowlisted; direct
+// cross-origin calls fail CORS), so the login screen's Google button signs
+// the user in HERE. Fresh authorizeUrl on every click: nothing to expire.
+// ---------------------------------------------------------------------------
+
+const GOOGLE_AUTH_HOST = "https://auth.tryliner.fun";
+const GOOGLE_ATTEMPT_KEY = "liner_web_google_attempt";
+// the auth host restricts returnTo to the tryliner domains — when it refuses
+// this website's origin, the consent redirect lands on the official site and
+// the user comes back to this tab, where the attempt polling still delivers
+// the tokens (they ride the poll, not the redirect)
+const GOOGLE_FALLBACK_RETURN_TO = "https://tryliner.tech/";
+
+interface GoogleAttemptStep {
+  attemptId: string;
+  secret: string;
+}
+
+interface GoogleAuthResponse {
+  attemptId?: string;
+  authorizeUrl?: string;
+  status?: string;
+  reason?: string;
+  tokens?: {
+    accessToken?: string;
+    refreshToken?: string;
+    accessTokenExpiresAt?: string;
+    user?: unknown;
+  } | null;
+  emailHint?: string | null;
+  code?: string;
+  message?: string;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** POST to the auth host through the same-origin relay (no CORS, no WAF). */
+async function googleAuthPost(
+  path: string,
+  body: Record<string, unknown>,
+  timeoutMs = 20_000,
+): Promise<GoogleAuthResponse> {
+  const target = `${GOOGLE_AUTH_HOST}${path}`;
+  const res = await fetch(`/api/fetch?u=${encodeURIComponent(target)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const data = (await res.json().catch(() => null)) as GoogleAuthResponse | null;
+  if (!res.ok || !data) {
+    throw new Error(data?.code ?? data?.message ?? `auth host HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function googleAttemptStarted(step: GoogleAttemptStep): boolean {
+  try {
+    sessionStorage.setItem(GOOGLE_ATTEMPT_KEY, JSON.stringify(step));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function googleAttemptCleared(): void {
+  try {
+    sessionStorage.removeItem(GOOGLE_ATTEMPT_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+function googleAttemptResumed(): GoogleAttemptStep | null {
+  try {
+    const raw = sessionStorage.getItem(GOOGLE_ATTEMPT_KEY);
+    if (!raw) return null;
+    const step = JSON.parse(raw) as GoogleAttemptStep;
+    return step?.attemptId && step?.secret ? step : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeGoogleSession(tokens: NonNullable<GoogleAuthResponse["tokens"]>): void {
+  noteSignedIn();
+  localStorage.setItem(
+    SESSION_KEY,
+    JSON.stringify({
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      accessTokenExpiresAt: tokens.accessTokenExpiresAt ?? new Date(Date.now() + 3_600_000).toISOString(),
+      user: tokens.user ?? null,
+    }),
+  );
+  googleAttemptCleared();
+  window.dispatchEvent(new CustomEvent("auth:changed"));
+  window.location.reload();
+}
+
+/** Poll the attempt until it turns signed_in (the browser may sit on Google
+ * or on the tryliner redirect the whole time — tokens ride the poll). */
+function pollGoogleAttempt(step: GoogleAttemptStep): void {
+  const started = Date.now();
+  const tick = async (): Promise<void> => {
+    if (Date.now() - started > 8 * 60_000) {
+      googleAttemptCleared();
+      webLog("google login: attempt timed out");
+      return;
+    }
+    try {
+      const data = await googleAuthPost(
+        `/v1/auth/oauth/attempts/${encodeURIComponent(step.attemptId)}`,
+        { secret: step.secret },
+      );
+      if (data.status === "signed_in" && data.tokens?.accessToken && data.tokens.refreshToken) {
+        webLog("google login: signed in via tryliner attempt");
+        storeGoogleSession(data.tokens);
+        return;
+      }
+      if (data.status === "email_required") {
+        const email = window.prompt(
+          `Google sign-in — one more step\n\n${data.emailHint || "This Google account"} is new to Liner. Enter the email for your Liner account:`,
+        );
+        if (email) {
+          await googleAuthPost(
+            `/v1/auth/oauth/attempts/${encodeURIComponent(step.attemptId)}/account`,
+            { secret: step.secret, email },
+          );
+        }
+      } else if (data.status === "failed") {
+        webLog("google login: attempt failed:", data.reason ?? "unknown");
+        googleAttemptCleared();
+        return;
+      }
+    } catch (error) {
+      // ATTEMPT_NOT_FOUND → the attempt expired or was consumed elsewhere
+      webLog("google login: attempt poll error:", String(error).slice(0, 100));
+      if (String(error).includes("ATTEMPT_NOT_FOUND")) {
+        googleAttemptCleared();
+        return;
+      }
+    }
+    setTimeout(() => void tick(), 2_500);
+  };
+  void tick();
+}
+
+async function googleWebLogin(): Promise<void> {
+  // 32 random bytes hex — the same secret shape the official client sends
+  const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  const secretHash = await sha256Hex(secret);
+  let attempt: GoogleAuthResponse;
+  try {
+    attempt = await googleAuthPost("/v1/auth/oauth/google", {
+      secretHash,
+      returnTo: `${window.location.origin}${window.location.pathname}`,
+    });
+  } catch {
+    attempt = await googleAuthPost("/v1/auth/oauth/google", {
+      secretHash,
+      returnTo: GOOGLE_FALLBACK_RETURN_TO,
+    });
+  }
+  if (!attempt.attemptId || !attempt.authorizeUrl) {
+    throw new Error(attempt.code ?? attempt.message ?? "auth host returned no authorize url");
+  }
+  const step: GoogleAttemptStep = { attemptId: attempt.attemptId, secret };
+  googleAttemptStarted(step);
+  webLog("google login: attempt created, opening Google sign-in");
+  window.open(attempt.authorizeUrl, "_blank", "noopener");
+  pollGoogleAttempt(step);
+}
+
+/** Boot-time resume: the tab was reloaded mid-flow (or the user came back
+ * from the consent tab) — keep polling the stored attempt. */
+function resumeGoogleAttempt(): void {
+  const step = googleAttemptResumed();
+  if (step) pollGoogleAttempt(step);
+}
+
+// ---------------------------------------------------------------------------
 // login screen injection (guest + discord buttons)
 // ---------------------------------------------------------------------------
 
@@ -1593,20 +1791,23 @@ function findLoginFormRoot(): HTMLElement | null {
 function injectFanLoginButtons(): void {
   const buttons = Array.from(document.querySelectorAll("button"));
 
-  // The third provider slot (Google) is NOT blank: Liner's Google OAuth lives
-  // on tryliner.tech (auth.tryliner.tech only allows tryliner.tech/tryliner.fun
-  // returnTo), so wire the native Google button to open that sign-in page.
+  // The third provider slot (Google) is NOT blank: it runs tryliner's own
+  // Google OAuth attempt flow through the same-origin relay — fresh
+  // authorize url on every click, Liner tokens land in this tab via the
+  // attempt polling. No more "invalid or expired" pasted urls.
   const google = buttons.find((b) => (b.textContent || "").trim() === "Google");
   if (google && !google.dataset.linerGoogleWired) {
     google.dataset.linerGoogleWired = "1";
-    google.title = "Sign in with Google on tryliner.tech";
+    google.title = "Sign in with Google through tryliner.fun";
     google.addEventListener(
       "click",
       (event) => {
         if (!isLoginScreen()) return;
         event.preventDefault();
         event.stopPropagation();
-        window.open("https://tryliner.tech/", "_blank", "noopener,noreferrer");
+        void googleWebLogin().catch((error) =>
+          webLog("google login failed:", String(error).slice(0, 120)),
+        );
       },
       true,
     );
@@ -1839,6 +2040,7 @@ if (typeof window !== "undefined") {
   installBridge();
   installDiscordRpc();
   installBanWall();
+  resumeGoogleAttempt();
   if (!consumeDiscordFragment()) {
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", watchLoginScreen);
