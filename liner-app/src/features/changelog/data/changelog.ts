@@ -19,6 +19,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.7",
+    date: "2026-12-26",
+    title: "AI Translate docks in the corner row — no more floating chip",
+    entries: [
+      {
+        type: "fixed",
+        text: "AI Translate sits where it belongs now. The chip is mounted INSIDE the app's own top-right corner container — the same row the Liner Sync pill lives in — so it stands docked beside Liner Sync (left of it, the corner spot stays Liner Sync's) and, when Liner Sync is hidden by syllable-synced lyrics, it is the only chip there: it takes the corner's place. The previous build floated the chip as an overlay and glued it by measurement, which landed it on the wrong side (top-left) hovering over the lyrics. No overlay anymore: the app's own container positions the row, so the chip rides every notch animation.",
+      },
+    ],
+  },
+  {
     version: "2.6.6",
     date: "2026-12-26",
     title: "AI Translate returns beside Liner Sync — real Google sign-in — safer Discord RPC",

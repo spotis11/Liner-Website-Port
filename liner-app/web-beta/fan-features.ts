@@ -142,9 +142,9 @@ select.lf-input:focus,input.lf-input:focus{border-color:rgba(190,255,170,.5)}
 .lf-btn.ghost{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16);color:#e8e8ea;font-weight:600}
 .lf-status{font-size:11.5px;color:#8a8a92}
 .lf-status.ok{color:#8fe36b}.lf-status.err{color:#ff8080}
-/* fullscreen top-right corner: the AI Translate pill — beside Liner Sync
- * while that pill is mounted, alone in the corner otherwise */
-.lf-corner{position:absolute;top:6px;right:6px;z-index:30;pointer-events:none;transition:left .18s ease,top .18s ease}
+/* the AI Translate chip's glass dock — the same look as the app's notch
+ * pill. It sits INSIDE the app's own top-right corner container (a flex
+ * sibling of the Liner Sync pill), so no corner overlay is needed here */
 .lf-glass{pointer-events:auto;display:flex;align-items:center;border-radius:11px;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:3px 5px;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 .lf-chip{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,.8);font:500 12px/1 Montserrat,Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s,transform .1s}
 .lf-chip:hover{background:rgba(255,255,255,.1);color:#fff}
@@ -573,14 +573,18 @@ function openTranslate(): void {
 // used to inject a second one and the rail showed the changelog twice)
 // ---------------------------------------------------------------------------
 
-/** The fullscreen player's top-center lyrics-offset pill container. */
-function offsetPillContainer(): HTMLElement | null {
+/** The fullscreen player's top-right corner — the app's OWN container
+ * (`absolute top-1.5 right-1.5 z-30` in the beta bundle, the mirror of the
+ * close notch). It stays mounted while the fullscreen player is up; the
+ * Liner Sync notch inside comes and goes with the lyrics state. The literal
+ * class signature is from the compiled bundle itself (one occurrence in
+ * player-*.js), so the match is unambiguous. */
+function syncCornerContainer(): HTMLElement | null {
   for (const d of doc.querySelectorAll("div")) {
     const cls = typeof d.className === "string" ? d.className : "";
     if (
       cls.includes("absolute") && cls.includes("top-1.5") &&
-      cls.includes("left-1/2") && cls.includes("pointer-events-none") &&
-      (d.textContent ?? "").includes("s")
+      cls.includes("right-1.5") && cls.includes("z-30")
     ) return d;
   }
   return null;
@@ -608,61 +612,28 @@ function notchChip(label: string, icon: string, onClick: () => void): HTMLButton
   return chip;
 }
 
-/** The beta's Liner Sync pill — the rounded-control chip the sync engine
- * mounts in the fullscreen top-right notch (small Liner logo + the name)
- * while the loaded lyrics carry no timing. The class signature is from the
- * beta bundle itself: the notch's search input is h-[32px]/rounded-[9px],
- * so this 26px rounded-control chip with the no-drag marker is unambiguous. */
-function findLinerSyncPill(): HTMLElement | null {
-  for (const btn of doc.querySelectorAll("button")) {
-    if (btn.getAttribute("data-no-window-drag") !== "true") continue;
-    const cls = typeof btn.className === "string" ? btn.className : "";
-    if (!cls.includes("h-[26px]") || !cls.includes("rounded-control")) continue;
-    const rect = btn.getBoundingClientRect();
-    if (rect.height > 0 && rect.top >= 0 && rect.top < 120) return btn;
-  }
-  return null;
-}
-
-/** Keep the AI Translate pill in step with the Liner Sync pill: beside it
- * (left of the notch, same row) while it is mounted; back to the plain
- * corner (its place) when it is gone — syllable-synced lyrics hide Liner
- * Sync, and that is exactly when the corner belongs to AI Translate alone. */
-function positionAiCorner(): void {
-  const corner = doc.querySelector('[data-liner-fan="ai-corner"]') as HTMLElement | null;
-  if (!corner) return;
-  const pill = findLinerSyncPill();
-  if (pill) {
-    const pr = pill.getBoundingClientRect();
-    const width = corner.offsetWidth || 130;
-    const height = corner.offsetHeight || 32;
-    corner.style.right = "auto";
-    corner.style.left = `${Math.max(6, Math.round(pr.left - width - 10))}px`;
-    corner.style.top = `${Math.max(2, Math.round(pr.top + (pr.height - height) / 2))}px`;
-    return;
-  }
-  corner.style.left = "auto";
-  corner.style.right = "6px";
-  corner.style.top = "6px";
-}
-
-/** AI Translate sits in the top-right corner of the fullscreen player, the
- * mirror of the close notch — beside the Liner Sync pill when that is
- * mounted, alone in the corner when it is not (positionAiCorner keeps it
- * in step). The app's own button wins when it is there. */
-function injectAiCorner(host: HTMLElement): void {
-  if (doc.querySelector('[data-liner-fan="ai-corner"]')) return;
-  host.appendChild(
-    el("div", { "data-liner-fan": "ai-corner", class: "lf-corner" },
-      el("div", { class: "lf-glass" }, notchChip("AI Translate", ICON_TRANSLATE, openTranslate))),
+/** AI Translate lives INSIDE the app's own top-right corner container — the
+ * same docked row the Liner Sync pill mounts in (the corner that held the
+ * original in-app AI notch, the mirror of the close notch). A flex sibling:
+ * beside the Liner Sync pill while that is mounted (untimed or line-synced
+ * lyrics — the AI chip goes first, so Liner Sync keeps its corner spot), and
+ * when Liner Sync is absent (syllable-synced lyrics need no sync button) it
+ * is the only chip left and simply takes the corner's place. No floating
+ * overlay and no measured re-glue: the app's own container positions the
+ * row, so the chip rides every notch animation and layout change for free.
+ * The measured variant this replaces glued itself to the wrong chip (the
+ * close button is a 26px no-drag chip too) and drifted to the wrong side. */
+function injectAiCorner(): void {
+  const corner = syncCornerContainer();
+  if (!corner || corner.querySelector('[data-liner-fan="ai-chip"]')) return;
+  corner.style.display = "flex";
+  corner.style.alignItems = "center";
+  corner.style.gap = "8px";
+  corner.insertBefore(
+    el("div", { "data-liner-fan": "ai-chip", class: "lf-glass" },
+      notchChip("AI Translate", ICON_TRANSLATE, openTranslate)),
+    corner.firstChild,
   );
-}
-
-function injectNotchTools(): void {
-  const top = offsetPillContainer();
-  if (!top?.parentElement) return;
-  injectAiCorner(top.parentElement);
-  positionAiCorner();
 }
 
 // ---------------------------------------------------------------------------
@@ -678,10 +649,6 @@ setInterval(() => {
       if (!w.__linerFanLyrics?.has(id)) ingestLyricsSse(entry.trackId, entry.body);
     }
   }
-  // the Liner Sync pill mounts/unmounts with the lyrics state — keep the
-  // AI Translate chip glued beside it (or alone in the corner) even when
-  // no mutation fires
-  try { positionAiCorner(); } catch { /* best-effort */ }
   if (translatePanel && activePanel === translatePanel) syncTranslateScroll(false);
 }, 500);
 
@@ -700,8 +667,7 @@ let scanScheduled = false;
 function scanDom(): void {
   scanScheduled = false;
   try {
-    injectNotchTools();
-    positionAiCorner();
+    injectAiCorner();
   } catch {
     /* injection is best-effort */
   }
