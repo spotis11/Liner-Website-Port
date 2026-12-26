@@ -958,6 +958,7 @@
       "web": {
         "section": "Connect with Discord",
         "warning": "Unofficial method — Discord may treat this connection as a self-bot and ban your account. Use at your own risk. Your token is stored locally on this device only.",
+        "warning_repo": "GitHub repo",
         "token_placeholder": "Paste your Discord token",
         "token_saved": "Token saved on this device",
         "connect": "Connect",

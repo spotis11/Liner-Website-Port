@@ -56,7 +56,15 @@ export default function DiscordWebConnect() {
           <WarningFill size={16} className="mt-[2px] shrink-0 text-amber-500" />
           <p className="m-0 text-[13px] leading-[1.5] text-amber-600 dark:text-amber-400">
             {t("settings.discord.web.warning") ||
-              "Unofficial method — Discord may treat this connection as a self-bot and ban your account. Use at your own risk. Your token is stored locally on this device only."}
+              "Unofficial method — Discord may treat this connection as a self-bot and ban your account. Use at your own risk. Your token is stored locally on this device only."}{" "}
+            <a
+              href="https://github.com/spotis11/Liner-Website-Port"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2 hover:text-amber-500"
+            >
+              {t("settings.discord.web.warning_repo") || "GitHub repo"}
+            </a>
           </p>
         </div>
 
