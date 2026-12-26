@@ -99,6 +99,21 @@ export const dynamic = "force-dynamic";
 // (charts/*, me/mixes) keep their own hops and local fallbacks.
 // Overridable via LINER_UPSTREAM_BASE for rollbacks.
 const UPSTREAM = process.env.LINER_UPSTREAM_BASE || "https://api.tryliner.fun";
+// Liner's official website (tryliner.tech) sends every /v1/auth/* POST to its
+// dedicated auth host, auth.tryliner.tech. api.tryliner.fun's Cloudflare WAF
+// answers POST /v1/auth/login and /v1/auth/register with a managed challenge
+// (403 text/html) for datacenter egress — the relay turned that into 503
+// UPSTREAM_BLOCKED and nobody could sign in or create an account. Routing the
+// auth surface to the official auth host keeps the credentials on Liner's own
+// infrastructure while avoiding the WAF rule that blocks the API host.
+// Overridable via LINER_AUTH_BASE.
+const AUTH_UPSTREAM = process.env.LINER_AUTH_BASE || "https://auth.tryliner.tech";
+
+/** Auth calls go to the dedicated auth host; data calls stay on the API host. */
+function upstreamBase(path: string): string {
+  return path.startsWith("/v1/auth/") ? AUTH_UPSTREAM : UPSTREAM;
+}
+
 const FORWARD_TIMEOUT_MS = 20_000;
 // Home-surface catalog forwards must answer BEFORE the running.sh edge's
 // ~20s cut: the upstream's 30d/all popular-albums windows routinely take
@@ -259,7 +274,7 @@ async function forward(
   path: string,
   bodyBytes?: ArrayBuffer | null,
 ): Promise<Response> {
-  const url = `${UPSTREAM}${path}`;
+  const url = `${upstreamBase(path)}${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
   // the body is buffered ONCE in handle() (NextRequest streams read once);
@@ -318,14 +333,11 @@ async function upstreamAuthWithTotpGate(
   search: string,
   bodyBytes: ArrayBuffer | null,
 ): Promise<Response> {
-  // The WAF challenges anonymous datacenter requests to /v1/auth/login with a
-  // Cloudflare page (503 UPSTREAM_BLOCKED), so ride the relay's service
-  // identity like the other upstream-only hops. The login endpoint reads the
-  // credentials from the body; the bearer only gets the request past the WAF.
-  // No auth retry: a 401 here means wrong credentials, not an expired token.
-  const res = await forwardWithService(req, `/v1/auth/login${search}`, bodyBytes, {
-    retryOnAuth: false,
-  });
+  // Auth calls are relayed to Liner's dedicated auth host
+  // (AUTH_UPSTREAM = auth.tryliner.tech — see upstreamBase), the same host the
+  // official tryliner.tech site uses. It carries the user's real credentials
+  // in the body and needs no service bearer; a 401 here means wrong credentials.
+  const res = await forward(req, `/v1/auth/login${search}`, bodyBytes);
   if (res.status === 503) {
     const blockedText = await res.text().catch(() => "");
     if (blockedText.includes("UPSTREAM_BLOCKED")) {
@@ -404,7 +416,7 @@ async function forwardAnonymous(
   path: string,
   bodyBytes?: ArrayBuffer | null,
 ): Promise<Response> {
-  const url = `${UPSTREAM}${path}`;
+  const url = `${upstreamBase(path)}${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
   const bytes = bodyBytes !== undefined ? bodyBytes : await bufferBody(req);
@@ -471,7 +483,7 @@ async function forwardWithService(
     headers.set("authorization", `Bearer ${bearer}`);
     if (!headers.has("x-client-version")) headers.set("x-client-version", "1.0.4-desktop");
     if (!headers.has("x-platform")) headers.set("x-platform", "web");
-    return fetch(`${UPSTREAM}${path}`, {
+    return fetch(`${upstreamBase(path)}${path}`, {
       method: req.method,
       headers,
       body: bodyBytes && bodyBytes.byteLength > 0 ? bodyBytes : undefined,
@@ -633,7 +645,7 @@ async function passthrough(
   const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
   const bytes = bodyBytes !== undefined ? bodyBytes : await bufferBody(req);
   try {
-    const upstream = await fetch(`${UPSTREAM}${path}`, {
+    const upstream = await fetch(`${upstreamBase(path)}${path}`, {
       method: req.method,
       headers: upstreamHeaders(req),
       body: bytes && bytes.byteLength > 0 ? bytes : undefined,
@@ -1450,7 +1462,7 @@ async function upstreamAnonymousJson(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
   try {
-    const upstream = await fetch(`${UPSTREAM}${path}`, {
+    const upstream = await fetch(`${upstreamBase(path)}${path}`, {
       method: "GET",
       headers: anonymousHeaders(req),
       signal: controller.signal,
