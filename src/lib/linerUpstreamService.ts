@@ -17,7 +17,10 @@
 // lyrics request.
 import { signUpstreamRequest } from "@/lib/upstreamSigner";
 
-const UPSTREAM = "https://api.tryliner.fun";
+// Login goes to Liner's dedicated auth host (the same one tryliner.tech uses);
+// api.tryliner.fun's WAF challenges POST /v1/auth/login from datacenter egress.
+const AUTH_UPSTREAM =
+  process.env.LINER_AUTH_BASE || "https://auth.tryliner.tech";
 const CLIENT_VERSION = "1.0.4-desktop";
 /** Shared with the standalone upstream probes (admin gate, user directory). */
 export const UPSTREAM_CLIENT_UA =
@@ -51,7 +54,7 @@ async function loginUpstream(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   try {
-    const res = await fetch(`${UPSTREAM}/v1/auth/login`, {
+    const res = await fetch(`${AUTH_UPSTREAM}/v1/auth/login`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
