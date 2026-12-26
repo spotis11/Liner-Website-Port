@@ -1895,30 +1895,10 @@ function injectWebChromeOverrides(): void {
   document.head.appendChild(style);
 }
 
-/** Add the GitHub repo link to the Discord RPC "Unofficial method" warning. */
-function injectDiscordWarningRepoLink(): void {
-  if (document.querySelector("[data-liner-web-rpc-repo]")) return;
-  const warning = Array.from(document.querySelectorAll("p")).find((p) =>
-    /Unofficial method/.test(p.textContent || "") && /self-bot/.test(p.textContent || ""),
-  );
-  if (!warning) return;
-  const link = document.createElement("a");
-  link.href = "https://github.com/spotis11/Liner-Website-Port";
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = " GitHub repo";
-  link.setAttribute("data-liner-web-rpc-repo", "1");
-  link.style.color = "inherit";
-  link.style.textDecoration = "underline";
-  link.style.textUnderlineOffset = "2px";
-  warning.appendChild(link);
-}
-
 function watchLoginScreen(): void {
   const tryInject = () => {
     try {
       injectFanLoginButtons();
-      injectDiscordWarningRepoLink();
       injectWebChromeOverrides();
     } catch {
       /* keep observing */
