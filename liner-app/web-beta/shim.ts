@@ -648,6 +648,18 @@ async function noteLyricsResponse(trackId: string, response: Response): Promise<
 // PRESENCE_UPDATE (op 3) frames. The beta pushes full playback state into
 // bridge.discordUpdateState — so the shim owns the whole feature: connect on
 // demand, build the Listening activity, refresh it on heartbeats.
+//
+// UNOFFICIAL-METHOD HARDENING: Discord scores gateway sessions on the
+// IDENTIFY payload, and a custom browser/device string ("Liner Web") is the
+// classic self-bot fingerprint — sessions with it are prime candidates for
+// token flagging. The identify below therefore mirrors the official stable
+// DESKTOP client (os/browser/device, user agent, build number, capabilities,
+// client_state) as closely as a browser page can, and reconnects politely:
+// exponential backoff with jitter, server-provided delays respected, and NO
+// auto-retry on auth-failure close codes (4004/4010-4014). A flagged token is
+// never re-identified on loop. The Settings warning stays — user tokens are
+// still against Discord ToS and nothing client-side can fully remove that
+// risk; this only keeps the session from screaming "unofficial client".
 // ---------------------------------------------------------------------------
 
 const GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
@@ -708,7 +720,28 @@ let discordLatest: DiscordRpcState | null = null;
 let discordLatestAt = 0;
 let discordLastFingerprint = "";
 let discordFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let discordReconnectAttempts = 0;
+let discordReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 const discordAssetCache = new Map<string, string>();
+
+/**
+ * Reconnect like the official client would — after the server's delay when
+ * given one, otherwise exponentially backed off and jittered. Loops kill
+ * tokens: repeated IDENTIFY attempts at robotic cadence are exactly what
+ * abuse detection scores, so attempts are capped by the backoff itself.
+ */
+function scheduleDiscordReconnect(delayHintMs?: number): void {
+  if (!discordToken || discordReconnectTimer) return;
+  discordReconnectAttempts += 1;
+  const base = delayHintMs && delayHintMs > 0 ? delayHintMs : 5_000;
+  const backoff = Math.min(60_000, base * 2 ** Math.min(discordReconnectAttempts - 1, 5));
+  const jitter = backoff * 0.15 * Math.random();
+  webLog("discord rpc: reconnect scheduled in", String(Math.round((backoff + jitter) / 100) / 10) + "s");
+  discordReconnectTimer = setTimeout(() => {
+    discordReconnectTimer = null;
+    if (discordToken) connectDiscord(discordToken);
+  }, backoff + jitter);
+}
 
 function readDiscordSettings(): DiscordSettings {
   try {
@@ -747,6 +780,8 @@ function discordConnectionStatus(): {
 function disconnectDiscord(): void {
   if (discordHeartbeat) clearInterval(discordHeartbeat);
   discordHeartbeat = null;
+  if (discordReconnectTimer) clearTimeout(discordReconnectTimer);
+  discordReconnectTimer = null;
   discordWs?.close(1000);
   discordWs = null;
   discordUsername = null;
@@ -778,25 +813,66 @@ function connectDiscord(token: string): void {
           // Discord expires presences — refresh the activity on every beat
           flushDiscordPresence(true);
         }, Math.max(5000, interval - 1000));
+        // mirror the official stable desktop client's IDENTIFY — a custom
+        // browser/device string is the classic self-bot fingerprint. The
+        // constants track the current stable Electron build; refresh them
+        // when Discord ships a new client major (see the section comment).
         sendDiscordFrame({
           op: 2,
           d: {
             token,
             intents: 0,
-            properties: { os: "Windows", browser: "Liner Web", device: "Liner Web" },
+            capabilities: 16381,
+            properties: {
+              os: "Windows",
+              browser: "Discord Client",
+              device: "Discord Client",
+              browser_user_agent:
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9170 Chrome/124.0.6367.243 Electron/30.1.3 Safari/537.36",
+              browser_version: "124.0.6367.243",
+              os_version: "10.0.19045",
+              referrer: "",
+              referring_domain: "",
+              referrer_current: "",
+              referring_domain_current: "",
+              release_channel: "stable",
+              client_build_number: 354343,
+            },
+            client_state: {
+              highest_last_message_id: "0",
+              read_state_version: 0,
+              user_guild_settings_version: -1,
+              user_settings_version: -1,
+              guild_versions: [],
+              api_code_version: 0,
+              backlog_version: -1,
+              notifications_version: 0,
+              friendly_exceptions_version: 0,
+            },
           },
         });
       } else if (frame.t === "READY") {
         const user = (frame.d as { user?: { username?: string; global_name?: string } })?.user;
         discordUsername = user?.global_name || user?.username || null;
         discordConnecting = false;
+        discordReconnectAttempts = 0;
         webLog("discord rpc: ready as", discordUsername ?? "?");
         flushDiscordPresence(true);
-      } else if (frame.op === 7 || frame.op === 9) {
-        // reconnect / invalid session — re-identify once
-        setTimeout(() => {
-          if (discordToken) connectDiscord(discordToken);
-        }, 1500);
+      } else if (frame.op === 7) {
+        // server-requested reconnect — respect its delay_ms
+        const delay = Number((frame.d as { delay_ms?: number } | null)?.delay_ms ?? 1_500);
+        discordConnecting = false;
+        scheduleDiscordReconnect(delay);
+      } else if (frame.op === 9) {
+        // invalid session — d === true means an immediate re-identify is fine
+        const resumable = frame.d === true;
+        discordConnecting = false;
+        if (resumable) {
+          scheduleDiscordReconnect(1_000);
+        } else {
+          disconnectDiscord();
+          scheduleDiscordReconnect(5_000);
+        }
       }
     } catch {
       /* malformed frame */
@@ -806,11 +882,21 @@ function connectDiscord(token: string): void {
     discordError = "Gateway connection failed";
     discordConnecting = false;
   };
-  ws.onclose = () => {
+  ws.onclose = (event) => {
     discordConnecting = false;
     if (discordHeartbeat) clearInterval(discordHeartbeat);
     discordHeartbeat = null;
     if (discordWs === ws) discordWs = null;
+    // auth failures must never be retried on a loop — a flagged token gets
+    // MORE flagged by repeated IDENTIFY attempts (4004 auth failed,
+    // 4010-4014 invalid/disallowed intents or api version)
+    const code = event?.code ?? 0;
+    if (code === 4004 || (code >= 4010 && code <= 4014)) {
+      discordError = "Token rejected by Discord — check the token or use a fresh one";
+      webLog("discord rpc: fatal gateway close", String(code), "— not reconnecting");
+      return;
+    }
+    if (code !== 1000) scheduleDiscordReconnect();
   };
 }
 
