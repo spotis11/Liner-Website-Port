@@ -19,6 +19,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.9",
+    date: "2026-12-27",
+    title: "Custom AI providers, real Discord status — the translator works again",
+    entries: [
+      {
+        type: "added",
+        text: "Settings → AI Translate gains a Custom (OpenAI) provider: paste any OpenAI-compatible base URL, the model ID (e.g. gpt-6.3-astra) and your API token, then hit Test. Your calls go straight from the browser to your provider — nothing is stored on the site, and the built-in Liner AI stays as the zero-config default.",
+      },
+      {
+        type: "fixed",
+        text: "The Discord \"Discord app\" status row now shows your real account: the avatar and username come from the connected gateway session instead of a status that said \"Rich Presence is on, waiting for the Discord app\" forever.",
+      },
+      {
+        type: "fixed",
+        text: "The Status line dropdown reaches the presence engine now. Picking \"Liner\" actually reads \"Liner Website Port By JayJoice\" on Discord (it used to keep showing the artist name — the engine never received your display settings), and every other choice updates the presence instantly.",
+      },
+      {
+        type: "changed",
+        text: "The Unofficial-method warning in Settings → Discord RPC no longer carries a GitHub repo link.",
+      },
+    ],
+  },
+  {
     version: "2.6.8",
     date: "2026-12-26",
     title: "AI Translate panel opens — Discord token field and warning return",
