@@ -19,6 +19,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.6.8",
+    date: "2026-12-26",
+    title: "AI Translate panel opens — Discord token field and warning return",
+    entries: [
+      {
+        type: "fixed",
+        text: "The AI Translate panel opens again. Pressing the chip threw \"parameter 1 is not of type 'Node'\" — the language list was handed to the DOM builder as an array and appended as one invalid node, so the panel never rendered. The builder now flattens lists properly.",
+      },
+      {
+        type: "fixed",
+        text: "Settings → Discord RPC shows the token field and the warning again. The \"Connect with Discord\" section (Paste your Discord token, the amber \"Unofficial method — Discord may treat this connection as a self-bot\" warning, Connect/Disconnect) was gated on the desktop bridge existing, and the web shell defines that bridge — so the website hid the whole section. It now always shows on the web, with the Liner Website Port GitHub link inside the warning.",
+      },
+      {
+        type: "changed",
+        text: "Discord presence is driven by the app's own web-RPC engine now. It connects from your stored token at boot and receives playback state directly, so the status line actually shows what plays. Picking \"Liner\" in the status-line dropdown reads \"Listening to Liner Website Port By JayJoice\". The old shim engine stands down instead of opening a second gateway session on the same token.",
+      },
+    ],
+  },
+  {
     version: "2.6.7",
     date: "2026-12-26",
     title: "AI Translate docks in the corner row — no more floating chip",

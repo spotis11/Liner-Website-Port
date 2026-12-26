@@ -900,6 +900,12 @@ function connectDiscord(token: string): void {
   };
 }
 
+/** The activity name IS the "Listening to …" status line — commit 8f10285
+ * named it after the port itself, and the app's own web-RPC store (player
+ * bundle, constant DC) carries the exact same string for its "app" status
+ * display option ("Liner" in the dropdown). Keep both engines in parity. */
+const DISCORD_ACTIVITY_APP_NAME = "Liner Website Port By JayJoice";
+
 /** Build the Listening activity — port of the classic buildPresenceActivity. */
 function buildDiscordActivity(state: DiscordRpcState, settings: DiscordSettings, now: number): DiscordActivity | null {
   if (!settings.enabled) return null;
@@ -913,7 +919,9 @@ function buildDiscordActivity(state: DiscordRpcState, settings: DiscordSettings,
   const artist = sanitizeDiscordText(state.track.artist) || "Unknown Artist";
   const dur = Math.max(0, state.durationMs || state.track.durationMs || 0);
 
-  let name = "Liner";
+  // parity with the app's own store: default ("artist") puts the ARTIST in
+  // the name slot; "app" shows the port's own name.
+  let name = artist;
   let details = title;
   let stateText = isPaused ? `${artist} (Paused)` : artist;
   switch (settings.statusDisplayType) {
@@ -921,6 +929,11 @@ function buildDiscordActivity(state: DiscordRpcState, settings: DiscordSettings,
       name = title;
       details = isPaused ? `${title} (Paused)` : title;
       stateText = artist;
+      break;
+    case "app":
+      name = DISCORD_ACTIVITY_APP_NAME;
+      details = title;
+      stateText = isPaused ? `${artist} (Paused)` : artist;
       break;
     case "artist_title":
       name = `${artist} - ${title}`;
@@ -1162,10 +1175,16 @@ function installDiscordRpc(): void {
       if (!arrpcAlive && !arrpcProbing) openArrpc();
     }, 45_000);
   }
-  // FALLBACK (silent): the classic direct-gateway method with a device-local
-  // token, only when arRPC is not reachable and the user stored a token.
-  const saved = lsGetCompat(DISCORD_TOKEN_KEY);
-  if (saved && !arrpcAlive) connectDiscord(saved);
+  // FALLBACK — STANDING DOWN since v2.6.8: the app's own web-RPC store owns
+  // the Discord session now. The renderer patch of this release unhides
+  // Settings → Discord RPC's "Connect with Discord" section on the web shell
+  // (it was gated on !window.linerElectron, which the shim bridge falsified)
+  // and routes playback state to the app's store as well. That store carries
+  // its own gateway client which AUTO-CONNECTS from the same stored token
+  // (localStorage liner_discord_rpc_token) at boot. The shim opening its own
+  // session on that token too would run TWO gateway sessions fighting over
+  // one presence. The shim's direct client stays only for the manual
+  // __linerFanDiscord bridge below — never auto-started.
   (window as unknown as FanShimWindow).__linerFanDiscord = {
     connect: (token: string) => {
       lsSetCompat(DISCORD_TOKEN_KEY, token);
