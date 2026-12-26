@@ -1458,11 +1458,19 @@ function styleInjectedButton(btn: HTMLButtonElement, primary: boolean): void {
   Object.assign(btn.style, base);
 }
 
-function findLoginFormRoot(): HTMLElement | null {
-  // the login screen: look for the submit button by text (the beta routes it
-  // at #/login; the text match is the real signal, so stay permissive)
+function isLoginScreen(): boolean {
   const hash = window.location.hash || "";
-  if (hash.startsWith("#/overlay")) return null;
+  if (hash.startsWith("#/overlay") || hash.startsWith("#/settings")) return false;
+  // Settings → YouTube renders a bare "Sign in" button too. The login screen
+  // always carries a password input (email + password form); Settings never
+  // does — that is the boundary that keeps the fan guest button out of
+  // Settings and prevents it from replacing the YouTube device-code sign-in.
+  if (!document.querySelector('input[type="password"]')) return false;
+  return true;
+}
+
+function findLoginFormRoot(): HTMLElement | null {
+  if (!isLoginScreen()) return null;
   const buttons = Array.from(document.querySelectorAll("button"));
   const submit = buttons.find((b) =>
     /^(sign in|log in|create account|join liner|sign up)$/i.test((b.textContent || "").trim()),
@@ -1471,23 +1479,34 @@ function findLoginFormRoot(): HTMLElement | null {
 }
 
 function injectFanLoginButtons(): void {
-  if (document.querySelector('[data-liner-web-fan="guest"]')) return;
   const buttons = Array.from(document.querySelectorAll("button"));
-  const submit = buttons.find((b) =>
-    /^(sign in|log in|create account|join liner|sign up)$/i.test((b.textContent || "").trim()),
-  );
-  if (!submit) return;
 
-  // the beta's own OAuth buttons are desktop deeplink flows (they bounce off
-  // tryliner.fun and can never complete in a browser): the Discord one is
-  // rewired to the fan server's OAuth start, Google is hidden
+  // The third provider slot (Google) is NOT blank: Liner's Google OAuth lives
+  // on tryliner.tech (auth.tryliner.tech only allows tryliner.tech/tryliner.fun
+  // returnTo), so wire the native Google button to open that sign-in page.
   const google = buttons.find((b) => (b.textContent || "").trim() === "Google");
-  if (google) google.style.display = "none";
+  if (google && !google.dataset.linerGoogleWired) {
+    google.dataset.linerGoogleWired = "1";
+    google.title = "Sign in with Google on tryliner.tech";
+    google.addEventListener(
+      "click",
+      (event) => {
+        if (!isLoginScreen()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        window.open("https://tryliner.tech/", "_blank", "noopener,noreferrer");
+      },
+      true,
+    );
+  }
+
+  // Discord on the login screen uses the web port's own Discord OAuth start.
   if (!document.body.dataset.discordRewired) {
     document.body.dataset.discordRewired = "1";
     document.addEventListener(
       "click",
       (event) => {
+        if (!isLoginScreen()) return;
         const target = (event.target as HTMLElement | null)?.closest?.("button");
         if (!target || (target.textContent || "").trim() !== "Discord") return;
         event.preventDefault();
