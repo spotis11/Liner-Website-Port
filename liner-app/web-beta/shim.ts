@@ -310,6 +310,32 @@ function noteSignedIn(): void {
   }
 }
 
+/**
+ * Capture-phase click guard: clearAuthSession() emits auth:changed BEFORE
+ * /api/auth/logout is sent, so the SPA's recovery call can beat the logout
+ * request by milliseconds. Marking sign-out on the click itself guarantees
+ * the recovery guard above is armed before React starts tearing down.
+ */
+function installSignOutGuard(): void {
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = (event.target as HTMLElement | null)?.closest?.(
+        "button, [role=button], a",
+      );
+      if (!target) return;
+      const label = (
+        target.textContent ||
+        target.getAttribute("aria-label") ||
+        target.getAttribute("title") ||
+        ""
+      ).trim();
+      if (/^(sign out|log out|logout)$/i.test(label)) noteSignedOut();
+    },
+    true,
+  );
+}
+
 function installWebFetchProxy(): void {
   if (typeof window === "undefined" || typeof window.fetch === "undefined") return;
   const originalFetch = window.fetch.bind(window);
@@ -1720,6 +1746,7 @@ if (typeof window !== "undefined") {
   }
   console.info(`[liner-web@${BOOT_EPOCH}] boot build=${document.querySelector('script[src*=shim]')?.getAttribute("src") ?? "?"}`);
   installWebFetchProxy();
+  installSignOutGuard();
   installMediaProxy();
   installXhrProxy();
   installWorkerProxy();
