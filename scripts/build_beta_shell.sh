@@ -18,7 +18,9 @@
 # shim-only page the hidden mint worker iframe loads.
 set -euo pipefail
 
-ROOT=/home/z/my-project
+# repo root = the directory this script lives in (scripts/) + one up — the
+# shell builds from any checkout, not only the original absolute path
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BETA=$ROOT/liner-app/beta-renderer
 DIST=$ROOT/liner-app/dist
 OUT=$ROOT/liner-app/web-beta
@@ -81,10 +83,11 @@ cp "$OUT/pwa.js" "$DIST/pwa.js"
 #    the window-controls style hides the desktop titlebar capsule (web has
 #    no window — the owner explicitly asked the ✕ gone from the fullscreen
 #    player).
-python3 - "$SHIM_NAME" "$FAN_NAME" "$BETA_BASE" "$UPD_NAME" <<'PYEOF'
+python3 - "$SHIM_NAME" "$FAN_NAME" "$BETA_BASE" "$UPD_NAME" "$BETA/dist/index.html" "$DIST/index.html" <<'PYEOF'
 import re, sys
 shim_name, fan_name, base, upd_name = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-src = open("/home/z/my-project/liner-app/beta-renderer/dist/index.html").read()
+beta_index, dist_index = sys.argv[5], sys.argv[6]
+src = open(beta_index).read()
 # the committed 0.2.20 index.html uses ./ refs, but a fresh `vite build`
 # (base=/liner/) already emits /liner/ refs — the negative lookahead keeps
 # the rewrite idempotent so a rebuilt renderer never doubles the prefix
@@ -120,7 +123,7 @@ pwa = '    <script defer src="' + base + '/pwa.js"></script>\n'
 parts = out.rsplit("</script>", 1)
 assert len(parts) == 2, "unexpected index.html shape"
 out = parts[0] + "</script>\n" + fan + pwa + "</script>" + parts[1]
-open("/home/z/my-project/liner-app/dist/index.html", "w").write(out)
+open(dist_index, "w").write(out)
 print(f"index.html: absolute {base}/ refs + base + controls CSS, updater -> {upd_name}, shim -> {shim_name}, fan -> {fan_name}")
 for m in re.findall(r'(?:src|href)="[^"]+"', out)[:8]:
     print("  ", m)

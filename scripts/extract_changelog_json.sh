@@ -3,7 +3,8 @@
 # into a plain JSON asset the beta shell's fan-features script can fetch:
 #   liner-app/web-beta/changelog.json -> staged at /liner/fan/changelog.json
 set -euo pipefail
-ROOT=/home/z/my-project
+# repo root = the directory this script lives in (scripts/) + one up
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT=$ROOT/liner-app/web-beta/changelog.json
 cd "$ROOT/liner-app"
 npx --yes esbuild src/features/changelog/data/changelog.ts \

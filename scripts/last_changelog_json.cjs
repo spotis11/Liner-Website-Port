@@ -4,11 +4,26 @@
 // package and evaluate — no build step, no duplication of the changelog.
 const fs = require("fs");
 const Module = require("module");
+const path = require("path");
 
-const SRC = "/home/z/my-project/liner-app/src/features/changelog/data/changelog.ts";
-const TS = "/home/z/my-project/liner-app/node_modules/typescript";
+// repo root = the directory this script lives in (scripts/) + one up — the
+// build works from any checkout, not only the original absolute path
+const ROOT = path.resolve(__dirname, "..");
+const SRC = path.join(ROOT, "liner-app/src/features/changelog/data/changelog.ts");
 
-const ts = require(TS);
+// liner-app carries its own typescript when its deps are installed; a fresh
+// checkout (or a wiped node_modules) still has the repo-root copy
+function loadTs() {
+  for (const dir of ["liner-app/node_modules", "node_modules"]) {
+    try {
+      return require(path.join(ROOT, dir, "typescript"));
+    } catch {
+      /* try the next location */
+    }
+  }
+  return require("typescript");
+}
+const ts = loadTs();
 const source = fs.readFileSync(SRC, "utf8");
 const js = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
