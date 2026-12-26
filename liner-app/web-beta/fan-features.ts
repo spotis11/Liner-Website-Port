@@ -76,7 +76,16 @@ function lsSet(key: string, value: string): void {
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attrs: Record<string, string | boolean> = {},
-  ...children: (Node | string | null | undefined)[]
+  // arrays are allowed (e.g. LANGS.map(...) for a <select>) — they are
+  // flattened below. Passing a raw array to appendChild throws
+  // "parameter 1 is not of type 'Node'" and killed the translate panel.
+  ...children: (
+    | Node
+    | string
+    | null
+    | undefined
+    | (Node | string | null | undefined)[]
+  )[]
 ): HTMLElementTagNameMap[K] {
   const node = doc.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -85,7 +94,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
     else if (key === "style") (node as HTMLElement).style.cssText = String(value);
     else node.setAttribute(key, String(value));
   }
-  for (const child of children) {
+  for (const child of children.flat(Infinity) as (Node | string | null | undefined)[]) {
     if (child == null) continue;
     node.appendChild(typeof child === "string" ? doc.createTextNode(child) : child);
   }
