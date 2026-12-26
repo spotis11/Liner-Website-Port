@@ -13,6 +13,9 @@ export const FETCH_HOSTS = [
   // let the generic proxy reach both Liner backends
   "staging.tryliner.fun",
   "api.tryliner.fun",
+  // Liner's dedicated auth host (used by tryliner.tech and by the /v1 relay)
+  "auth.tryliner.tech",
+  "auth.tryliner.fun",
   // BotGuard challenge + integrity token endpoints (0.2.20 web PoToken minting)
   "jnn-pa.googleapis.com",
   "google.com", // BotGuard interpreter script (www.google.com/js/th/...)
