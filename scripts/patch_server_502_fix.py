@@ -58,7 +58,10 @@ for name, pairs in PATCHES.items():
     src = open(path, encoding="utf-8").read()
     for old, new in pairs:
         count = src.count(old)
-        assert count == 1, "%s: %r found %d times" % (name, old[:60], count)
+        assert count <= 1, "%s: %r found %d times" % (name, old[:60], count)
+        if count == 0:
+            assert src.count(new) == 1, "%s: neither old nor new anchor for %r" % (name, old[:60])
+            continue  # already applied in an earlier deploy
         src = src.replace(old, new)
     open(path, "w", encoding="utf-8", newline="").write(src)
     print("patched", path, len(pairs), "replacements")
