@@ -13,12 +13,14 @@ let activeWindowStateInstances = 0;
 
 const handlePreventF11 = (e: KeyboardEvent) => {
   if (e.key !== "F11") return;
-  // Chromium's own F11 binding fullscreens the window outside our state sync,
-  // so it stays swallowed on every platform. Linux gets the standard desktop
-  // behavior wired back through the same IPC the window controls use.
+  // On the web port, let the browser's native F11 fullscreen the window —
+  // useWindowState's browser-only fullscreenchange/display-mode listener then
+  // syncs edge-to-edge padding. Only the desktop app swallows F11 so its own
+  // window-state IPC stays authoritative (Linux wires it back).
+  if (!window.linerElectron) return;
   e.preventDefault();
   if (e.repeat) return;
-  if (window.linerElectron?.platform === "linux") {
+  if (window.linerElectron.platform === "linux") {
     void window.linerElectron.toggleFullScreen?.();
   }
 };
