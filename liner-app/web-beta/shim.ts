@@ -24,6 +24,17 @@
  *      and consumes the Discord OAuth fragment (#/auth/discord?at=…&rt=…).
  */
 
+import {
+  importLocalPaths,
+  listLocalTracks,
+  localBlobUrl,
+  localTracksUsage,
+  pickLocalFiles,
+  removeAllLocalTracks,
+  removeLocalTracks,
+  respondLocalProtocol,
+} from "./localTracks";
+
 // ---------------------------------------------------------------------------
 // request signer (WebCrypto port of liner-app/src/shared/api/requestSigner.ts)
 // ---------------------------------------------------------------------------
@@ -384,11 +395,15 @@ function installWebFetchProxy(): void {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     if (typeof input === "string" || input instanceof URL) {
       const raw = input.toString();
+      const local = await respondLocalProtocol(raw, init);
+      if (local) return local;
       const rewritten = rewriteForWeb(raw, init?.method);
       tapVisitorData(init);
       if (rewritten === raw) return withGuards(raw, () => originalFetch(input as RequestInfo, init));
       return withGuards(raw, () => originalFetch(rewritten, init));
     }
+    const local = await respondLocalProtocol(input.url, init ?? input);
+    if (local) return local;
     const rewritten = rewriteForWeb(input.url, input.method);
     if (rewritten === input.url) return withGuards(input.url, () => originalFetch(input, init));
     return withGuards(input.url, () => originalFetch(new Request(rewritten, input), init));
@@ -423,7 +438,17 @@ function isMediaElementUrl(raw: unknown): raw is string {
 }
 
 function rewriteMediaSrc(value: unknown): unknown {
+  if (typeof value === "string" && value.startsWith("liner-local://audio/")) {
+    return localBlobUrl(value);
+  }
   if (isMediaElementUrl(value)) return MEDIA_PROXY_PREFIX + encodeURIComponent(value);
+  return value;
+}
+
+function rewriteLocalImageSrc(value: unknown): unknown {
+  if (typeof value === "string" && value.startsWith("liner-local://cover/")) {
+    return localBlobUrl(value);
+  }
   return value;
 }
 
@@ -452,8 +477,28 @@ function installMediaProxy(): void {
           return origSetAttribute.call(this, name, rewritten as string);
         }
       }
+      if (name.toLowerCase() === "src" && this instanceof HTMLImageElement) {
+        const rewritten = rewriteLocalImageSrc(value);
+        if (rewritten !== value) {
+          return origSetAttribute.call(this, name, rewritten as string);
+        }
+      }
       return origSetAttribute.call(this, name, value);
     };
+    try {
+      const imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+      if (imgDesc?.set) {
+        Object.defineProperty(HTMLImageElement.prototype, "src", {
+          get: imgDesc.get,
+          set(value) {
+            imgDesc.set.call(this, rewriteLocalImageSrc(value) as string);
+          },
+          configurable: true,
+        });
+      }
+    } catch {
+      /* image src hook is best-effort */
+    }
   } catch {
     /* prototype hooks are best-effort */
   }
@@ -1440,8 +1485,13 @@ const webBridge: Record<string, unknown> = {
   clearAudioCache: noopAsync,
   openCacheFolder: noopAsync,
 
-  // local tracks / offline saved tracks (filesystem features)
-  localTracksUsage: () => Promise.resolve({ bytes: 0, count: 0 }),
+  // local tracks / offline saved tracks — real browser file picker + IndexedDB
+  localTracksPick: () => pickLocalFiles(),
+  localTracksImport: (paths: string[]) => importLocalPaths(paths),
+  localTracksList: () => listLocalTracks(),
+  localTracksRemove: (ids: string[]) => removeLocalTracks(ids),
+  localTracksRemoveAll: () => removeAllLocalTracks(),
+  localTracksUsage: () => localTracksUsage(),
   savedTracksUsage: () => Promise.resolve({ bytes: 0, count: 0, freeBytes: null }),
   savedTracksUsageOf: (_ids: string[]) => Promise.resolve({ count: 0, bytes: 0 }),
   savedTracksList: () => Promise.resolve([]),
@@ -2037,6 +2087,9 @@ if (typeof window !== "undefined") {
   installXhrProxy();
   installWorkerProxy();
   installBridge();
+  // warm the local-tracks blob cache so liner-local:// audio/cover URLs
+  // resolve synchronously when the renderer mounts its library/player
+  void listLocalTracks();
   installDiscordRpc();
   installBanWall();
   resumeGoogleAttempt();
