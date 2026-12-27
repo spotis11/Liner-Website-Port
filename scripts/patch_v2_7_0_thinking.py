@@ -69,13 +69,15 @@ def patch_player(src):
         "let r=(e.customBaseUrl||``).trim().replace(/\\/+$/,``);"
         "if(!r)throw new Bf(`Enter your provider base URL — e.g. https://api.openai.com/v1.`);"
         # auto-detect reasoning models: they reject temperature on strict endpoints
-        "let d=/^(?:o[134](?:-|\\b)|gpt-5|.*(?:-thinking|thinking-|-r1|qwq))/i.test(n);"
+        "let d=/^(?:o[134](?:-|\\b)|gpt-5|gemini-[234]|.*(?:-thinking|thinking-|-r1|hydrogen|qwq))/i.test(n);"
+        "let g=/gemini-[234]|hydrogen|nexrouter/i.test(n);"
         "let i={model:n,messages:[{role:`system`,content:tp},"
         "{role:`user`,content:ap(t,e.targetLang)}]};"
         "d||(i.temperature=.2);"
         "let v=e.customThinking||`disabled`;"
         "if(v===`low`||v===`high`||v===`max`){"
-        "i.reasoning_effort=v===`max`?(r.includes(`api.openai.com`)?(/gpt-5/i.test(n)?`xhigh`:`high`):`max`):v}"
+        "g&&(i.include_reasoning=!0);"
+        "i.reasoning_effort=v===`max`?(g||/gpt-5/i.test(n)?`xhigh`:r.includes(`api.openai.com`)?`high`:`max`):v}"
         "let a=(e.apiKey??``).trim()?{authorization:`Bearer ${(e.apiKey??``).trim()}`}:{},s;"
     )
     src = patch(src, "custom translator", OLD_WQ, NEW_WQ)
