@@ -31,7 +31,9 @@ const MAX_LINE_CHARS = 600;
 // still sees the whole song as read-only context (see buildChunkMessages),
 // so smaller chunks do not cost consistency.
 const LLM_CHUNK_SIZE = 12;
-const LLM_CONCURRENCY = 8;
+// running.sh egress resets concurrent connections to the platform LLM gateway,
+// so keep at most 2 chunks in flight (and retry once on a failed chunk below)
+const LLM_CONCURRENCY = 2;
 
 // Read-only song context sent with every chunk. Above this many characters
 // the context falls back to a window of neighbouring lines around the chunk.
@@ -199,7 +201,8 @@ function buildChunkMessages({
 // feature working everywhere. Runs in small concurrent chunks and is covered
 // by the same result cache as the LLM path.
 
-const SDK_COOLDOWN_MS = 10 * 60_000;
+// a transient ECONNRESET must not poison translation for 10 minutes
+const SDK_COOLDOWN_MS = 30_000;
 let sdkCooldownUntil = 0;
 
 // Last-resort hop: when this container's egress to every translator is
@@ -214,7 +217,7 @@ const RELAY_TIMEOUT_MS = 75_000;
 // AbortSignal.timeout(...); this mirrors that for the LLM SDK call, which
 // had no timeout and could hang past the client's own 60s timeout. Chunks
 // are small now, so 15 s is generous for one chunk's round-trip.
-const LLM_TIMEOUT_MS = 15_000;
+const LLM_TIMEOUT_MS = 25_000;
 
 const MM_CONCURRENCY = 6;
 const MM_TIMEOUT_MS = 12_000;
@@ -448,7 +451,9 @@ export async function POST(request: NextRequest) {
   // Shorter answers align far more reliably, and this only runs on the
   // failure path, so the common case keeps its single round-trip.
   const translateChunkWithRetry = async (indexes: number[]): Promise<boolean> => {
-    const first = await translateChunk(indexes);
+    let first = await translateChunk(indexes);
+    // one gentle retry for a transport-level failure (ECONNRESET/timeout)
+    if (first === "failed") first = await translateChunk(indexes);
     if (first !== "misaligned" || indexes.length < 2) return first === "ok";
     const mid = Math.ceil(indexes.length / 2);
     const halves = [indexes.slice(0, mid), indexes.slice(mid)];

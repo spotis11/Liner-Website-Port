@@ -20,8 +20,9 @@ const MAX_WORDS = 120;
 const MAX_WORD_CHARS = 60;
 
 const ALIGN_CHUNK_SIZE = 12;
-const ALIGN_CONCURRENCY = 8;
-const ALIGN_TIMEOUT_MS = 15_000;
+// running.sh egress resets concurrent gateway connections
+const ALIGN_CONCURRENCY = 2;
+const ALIGN_TIMEOUT_MS = 25_000;
 // Same budget the translate route gives its relay hop: a whole song's worth
 // of alignment chunks round-trips through the relay deployment.
 const RELAY_TIMEOUT_MS = 75_000;
@@ -188,11 +189,13 @@ async function alignChunk(
 }
 
 // A chunk that comes back with the wrong number of arrays is split in half and
-// retried once, as the translate route does. Transport failures are not retried.
+// retried once, as the translate route does. A transport-level failure also
+// gets one gentle retry — running.sh egress intermittently resets the socket.
 async function alignChunkWithSplit(
   items: AlignItem[],
 ): Promise<{ maps: (number[] | null)[]; landed: boolean; error?: string }> {
-  const first = await alignChunk(items);
+  let first = await alignChunk(items);
+  if (first.status === "failed") first = await alignChunk(items);
   if (first.status !== "misaligned" || items.length < 2) {
     return { maps: first.maps, landed: first.status === "ok", error: first.error };
   }
