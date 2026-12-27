@@ -124,13 +124,27 @@ export async function POST(request: NextRequest) {
   return proxy(request);
 }
 
+// Presigned R2 avatar uploads use PUT (and some providers PATCH); without
+// these exports Next.js answers 405 and profile picture changes fail.
+export async function PUT(request: NextRequest) {
+  const gate = await maintenanceGate();
+  if (gate) return gate;
+  return proxy(request);
+}
+
+export async function PATCH(request: NextRequest) {
+  const gate = await maintenanceGate();
+  if (gate) return gate;
+  return proxy(request);
+}
+
 export async function OPTIONS() {
   return new Response(null, {
     status: 204,
     headers: {
       "accept-ranges": "bytes",
       "access-control-allow-headers": "range, content-type, x-liner-user-agent",
-      "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
+      "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, OPTIONS",
     },
   });
 }

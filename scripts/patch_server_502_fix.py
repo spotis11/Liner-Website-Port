@@ -37,6 +37,17 @@ PATCHES = {
             'async function l(e){let t=await o(e);if("failed"===t.status)t=await o(e);if("misaligned"!==t.status',
         ),
     ],
+    # /api/media: presigned R2 avatar uploads use PUT/PATCH — Next.js returned 405
+    "[root-of-the-server]__b8851fc0._.js": [
+        (
+            'e.s(["GET",()=>f,"HEAD",()=>U,"OPTIONS",()=>S,"POST",()=>R,',
+            'e.s(["GET",()=>f,"HEAD",()=>U,"OPTIONS",()=>S,"POST",()=>R,"PUT",()=>R,"PATCH",()=>R,',
+        ),
+        (
+            '"access-control-allow-methods":"GET, HEAD, POST, OPTIONS"',
+            '"access-control-allow-methods":"GET, HEAD, POST, PUT, PATCH, OPTIONS"',
+        ),
+    ],
 }
 
 for name, pairs in PATCHES.items():
