@@ -35,6 +35,10 @@ interface AiTranslateState {
   apiKeys: Partial<Record<AiProviderId, string>>;
   models: Partial<Record<AiProviderId, string>>;
   ollamaUrl: string;
+  /** Custom (OpenAI) provider base URL — client-only, never stored on the site */
+  customBaseUrl: string;
+  /** Custom provider reasoning level: disabled (auto for any model), low, high, max */
+  customThinking: string;
   cache: Record<string, CachedTranslation>;
   /** tracks the user explicitly asked to translate (when auto is off) */
   manualTracks: Record<string, true>;
@@ -53,6 +57,8 @@ interface AiTranslateState {
   setApiKey: (provider: AiProviderId, key: string) => void;
   setModel: (provider: AiProviderId, model: string) => void;
   setOllamaUrl: (url: string) => void;
+  setCustomBaseUrl: (url: string) => void;
+  setCustomThinking: (level: string) => void;
   cacheTranslation: (cacheKey: string, lines: string[]) => void;
   /**
    * Attaches word maps to a cached entry, but only while the entry still holds
@@ -105,6 +111,8 @@ export const useAiTranslateStore = create<AiTranslateState>()(
       apiKeys: {},
       models: {},
       ollamaUrl: "http://localhost:11434",
+      customBaseUrl: "",
+      customThinking: "disabled",
       cache: {},
       manualTracks: {},
       pendingKey: null,
@@ -128,6 +136,8 @@ export const useAiTranslateStore = create<AiTranslateState>()(
       setModel: (provider, model) =>
         set((state) => ({ models: { ...state.models, [provider]: model } })),
       setOllamaUrl: (ollamaUrl) => set({ ollamaUrl }),
+      setCustomBaseUrl: (customBaseUrl) => set({ customBaseUrl }),
+      setCustomThinking: (customThinking) => set({ customThinking }),
       cacheTranslation: (cacheKey, lines) =>
         set((state) => {
           const next = { ...state.cache, [cacheKey]: { lines, at: Date.now() } };
@@ -191,6 +201,8 @@ export const useAiTranslateStore = create<AiTranslateState>()(
         apiKeys: state.apiKeys,
         models: state.models,
         ollamaUrl: state.ollamaUrl,
+        customBaseUrl: state.customBaseUrl,
+        customThinking: state.customThinking,
         cache: state.cache,
         manualTracks: state.manualTracks,
       }),
