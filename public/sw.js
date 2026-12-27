@@ -11,7 +11,7 @@
  *  - audio offline support lives in IndexedDB (downloads feature) — this SW
  *    deliberately ignores Range requests so <audio> keeps streaming semantics
  */
-const SHELL_CACHE = "liner-shell-v9";
+const SHELL_CACHE = "liner-shell-v10";
 const COVER_CACHE = "liner-covers-v2";
 const COVER_MAX_ENTRIES = 600;
 
@@ -67,14 +67,24 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      // keep liner-shell-v2 alive during the /liner/sw.js -> /sw.js
-      // migration: the outgoing worker may still serve from it for a moment
-      const keep = new Set([SHELL_CACHE, COVER_CACHE, "liner-shell-v2"]);
+      // drop EVERY older shell cache (v2/v8/v9): stale index.html and
+      // index-A711slOB.js in an old cache otherwise load deleted chunk names
+      const keep = new Set([SHELL_CACHE, COVER_CACHE]);
       const keys = await caches.keys();
       await Promise.all(
         keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)),
       );
       await self.clients.claim();
+      // Tabs left open across a deploy still hold the previous React tree in
+      // memory; navigate them once so they boot the single current generation
+      // instead of dynamically importing chunks from a different build.
+      const tabs = await self.clients.matchAll({ type: "window" });
+      for (const client of tabs) {
+        try {
+          const u = new URL(client.url);
+          if (u.origin === self.location.origin) await client.navigate(client.url);
+        } catch {}
+      }
     })(),
   );
 });
@@ -178,6 +188,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) return;
 
+  // /sw.js itself MUST bypass the SW cache — a cache-first /sw.js hides every
+  // future service-worker update (including cache-version bumps) forever
+  if (url.pathname === "/sw.js") return;
+
   // the Next.js backend is always network-only (auth, freshness, relay)
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/v1/")) return;
@@ -187,6 +201,18 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/liner/fan/")) return;
 
   if (request.mode === "navigate") {
+    event.respondWith(shellFetch(request));
+    return;
+  }
+
+  // classic shell scripts (index.html, shim, updater, fan layer, root index
+  // chunk) must land immediately on deploy, never from an old cache
+  if (
+    url.pathname === "/liner/index.html" ||
+    url.pathname === "/index.html" ||
+    /^\/liner\/(?:shim|updater|fan-features)-[a-zA-Z0-9_-]+\.js$/.test(url.pathname) ||
+    url.pathname === "/liner/assets/index-A711slOB.js"
+  ) {
     event.respondWith(shellFetch(request));
     return;
   }
