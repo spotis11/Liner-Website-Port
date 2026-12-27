@@ -1,19 +1,11 @@
 {
  "version": "2.7.1",
- "build": "dd73a9aef3",
- "generatedAt": "2026-12-27T10:34:33Z",
+ "build": "b26ca0764b",
+ "generatedAt": "2026-12-27T10:54:13Z",
  "assets": [
   {
    "path": "/liner/assets/player-qI5tw-YYJQoKiS.js",
    "bytes": 1788407
-  },
-  {
-   "path": "/liner/assets/player-qI5tw-1VUdDOfm.js",
-   "bytes": 1787458
-  },
-  {
-   "path": "/liner/assets/ui-B5S1djN0.js",
-   "bytes": 1528766
   },
   {
    "path": "/liner/assets/ui--QQF38yy.js",
@@ -132,8 +124,8 @@
    "bytes": 36242
   },
   {
-   "path": "/liner/shim-28ea9b3764.js",
-   "bytes": 33836
+   "path": "/liner/shim-301a553be3.js",
+   "bytes": 35039
   },
   {
    "path": "/liner/assets/inter-greek-opsz-italic-mtaF_0H_.woff2",
@@ -152,19 +144,11 @@
    "bytes": 29636
   },
   {
-   "path": "/liner/shim-1fa8c2c9d9.js",
-   "bytes": 28999
-  },
-  {
    "path": "/liner/assets/playfair-cyrillic-wght-italic-CM-nDTrm.woff2",
    "bytes": 28908
   },
   {
-   "path": "/liner/updater-d684bfd602.js",
-   "bytes": 19923
-  },
-  {
-   "path": "/liner/updater-a6d68e30d2.js",
+   "path": "/liner/updater-6938c8005c.js",
    "bytes": 19829
   },
   {
@@ -206,10 +190,6 @@
   {
    "path": "/liner/icon.png",
    "bytes": 14122
-  },
-  {
-   "path": "/liner/fan-features-5f7a37d6d0.js",
-   "bytes": 13889
   },
   {
    "path": "/liner/icon-512.png",
@@ -265,7 +245,7 @@
   },
   {
    "path": "/liner/version.json",
-   "bytes": 7352
+   "bytes": 7644
   },
   {
    "path": "/liner/assets/patron-B6F3FbVQ.svg",
@@ -298,10 +278,6 @@
   {
    "path": "/liner/assets/pixelify-sans-cyrillic-wght-normal-BfQLqnEI.woff2",
    "bytes": 5064
-  },
-  {
-   "path": "/liner/fan-features-e7857d29bb.js",
-   "bytes": 3837
   },
   {
    "path": "/liner/index.html",
