@@ -2069,7 +2069,7 @@ function forceStaleReload(reason: string): void {
   if (staleReloading || typeof location === "undefined") return;
   try {
     const last = Number(sessionStorage.getItem("liner_stale_reload") ?? "0");
-    if (Date.now() - last < 15_000) return;
+    if (Date.now() - last < 60_000) return;
     sessionStorage.setItem("liner_stale_reload", String(Date.now()));
   } catch {
     /* private mode */
@@ -2088,22 +2088,11 @@ function forceStaleReload(reason: string): void {
 
 function installStaleTabGuard(): void {
   if (typeof window === "undefined") return;
-  const bootShim = document.querySelector('script[src*=shim]')?.getAttribute("src") ?? "";
-  const bootName = bootShim.split("/").pop() ?? "";
-  const check = async () => {
-    if (staleReloading || !bootName) return;
-    try {
-      const res = await fetch("/liner/version.json", { cache: "no-store" });
-      if (!res.ok) return;
-      const manifest = (await res.json()) as { assets?: { path?: string }[] };
-      const listed = (manifest.assets ?? []).some((a) => (a.path ?? "").endsWith("/" + bootName));
-      if (!listed) forceStaleReload("boot shim not in version.json");
-    } catch {
-      /* offline — keep running */
-    }
-  };
-  void check();
-  setInterval(() => void check(), 60_000);
+  // No periodic version.json polling: a stale edge-cached manifest would
+  // falsely flag the current shim and reload the page on every refresh.
+  // The v10 service worker already busts old shell caches and navigates open
+  // tabs on activation; here we only recover from an actual mixed-generation
+  // chunk load failure (404 dynamic import / useNavigate outside <Router>).
   window.addEventListener("unhandledrejection", (event) => {
     const text = String((event.reason as { message?: string } | null)?.message ?? event.reason ?? "");
     if (/Failed to fetch dynamically imported module|useNavigate\(\) may be used only/i.test(text)) {
