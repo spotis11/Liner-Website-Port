@@ -347,11 +347,48 @@ function installSignOutGuard(): void {
   );
 }
 
+/** Browser-direct Google Translate fallback when the server LLM is unreachable. */
+async function browserGoogleTranslate(
+  lines: string[],
+  targetLang: string,
+  directFetch: typeof window.fetch,
+): Promise<string[]> {
+  const out: string[] = new Array(lines.length).fill("");
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, lines.length) }, async () => {
+    while (cursor < lines.length) {
+      const i = cursor++;
+      try {
+        const url =
+          "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto" +
+          `&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(lines[i])}`;
+        const res = await directFetch(url, { signal: AbortSignal.timeout(12_000) });
+        const data = (await res.json()) as unknown;
+        if (Array.isArray(data) && Array.isArray(data[0])) {
+          out[i] = (data[0] as unknown[])
+            .map((part) => (Array.isArray(part) ? String(part[0] ?? "") : ""))
+            .join("")
+            .trim();
+        }
+      } catch {
+        /* leave empty — caller restores the original line */
+      }
+    }
+  });
+  await Promise.all(workers);
+  return lines.map((line, i) => out[i] || line);
+}
+
 function installWebFetchProxy(): void {
   if (typeof window === "undefined" || typeof window.fetch === "undefined") return;
   const originalFetch = window.fetch.bind(window);
 
-  const withGuards = async (rawUrl: string, run: () => Promise<Response>): Promise<Response> => {
+  const withGuards = async (
+    rawUrl: string,
+    run: () => Promise<Response>,
+    targetLang = "en",
+    sourceLines: string[] = [],
+  ): Promise<Response> => {
     if (isRecoveryCall(rawUrl) && sessionStorage.getItem(SIGNED_OUT_KEY) === "1") {
       return new Response(JSON.stringify({ error: "Signed out." }), {
         status: 401,
@@ -385,6 +422,36 @@ function installWebFetchProxy(): void {
     }
     // lyrics sniffer (fan translate + themes)
     const response = await run();
+    // The server hands off to the browser when its LLM egress resets; translate
+    // via Google from the visitor's own network so the UI never sees a 502.
+    if (/\/api\/ai-translate(?:[?/]|$)/.test(rawUrl) && !rawUrl.includes("/align") && response.ok) {
+      try {
+        const payload = (await response.clone().json()) as {
+          lines?: unknown;
+          browserFallback?: boolean;
+          targetLang?: unknown;
+        };
+        if (payload.browserFallback) {
+          const lines = sourceLines.length
+            ? sourceLines
+            : Array.isArray(payload.lines) &&
+                payload.lines.every((l) => typeof l === "string")
+              ? (payload.lines as string[])
+              : [];
+          const translated = await browserGoogleTranslate(
+            lines,
+            targetLang,
+            originalFetch,
+          );
+          return new Response(JSON.stringify({ lines: translated }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+      } catch {
+        /* not our payload — return the server response untouched */
+      }
+    }
     const trackId = sniffLyricsSse(rawUrl);
     if (trackId && response.ok && (response.headers.get("content-type") ?? "").includes("event-stream")) {
       void noteLyricsResponse(trackId, response);
@@ -392,21 +459,68 @@ function installWebFetchProxy(): void {
     return response;
   };
 
+  const translatePartsOf = (init?: RequestInit | Request): { lang: string; lines: string[] } => {
+    try {
+      if (typeof init?.body === "string") {
+        const parsed = JSON.parse(init.body) as {
+          targetLang?: unknown;
+          lines?: unknown;
+        };
+        const lang =
+          typeof parsed.targetLang === "string" && parsed.targetLang.trim()
+            ? parsed.targetLang.trim()
+            : "en";
+        const lines = Array.isArray(parsed.lines)
+          ? parsed.lines.filter((l): l is string => typeof l === "string")
+          : [];
+        return { lang, lines };
+      }
+    } catch { /* not JSON */ }
+    return { lang: "en", lines: [] };
+  };
+
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     if (typeof input === "string" || input instanceof URL) {
       const raw = input.toString();
       const local = await respondLocalProtocol(raw, init);
       if (local) return local;
+      // local answers for upstream routes that now 404 / rate-limit
+      if (raw === "/v1/edge/key" || raw.startsWith("/v1/edge/key?")) {
+        return new Response(JSON.stringify({ key: "" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (raw.startsWith("/api/discord/applications")) {
+        return new Response("[]", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
       const rewritten = rewriteForWeb(raw, init?.method);
       tapVisitorData(init);
-      if (rewritten === raw) return withGuards(raw, () => originalFetch(input as RequestInfo, init));
-      return withGuards(raw, () => originalFetch(rewritten, init));
+      const parts = translatePartsOf(init);
+      if (rewritten === raw) return withGuards(raw, () => originalFetch(input as RequestInfo, init), parts.lang, parts.lines);
+      return withGuards(raw, () => originalFetch(rewritten, init), parts.lang, parts.lines);
     }
     const local = await respondLocalProtocol(input.url, init ?? input);
     if (local) return local;
+    if (input.url === "/v1/edge/key" || input.url.startsWith("/v1/edge/key?")) {
+      return new Response(JSON.stringify({ key: "" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (input.url.startsWith("/api/discord/applications")) {
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     const rewritten = rewriteForWeb(input.url, input.method);
-    if (rewritten === input.url) return withGuards(input.url, () => originalFetch(input, init));
-    return withGuards(input.url, () => originalFetch(new Request(rewritten, input), init));
+    const parts = translatePartsOf(init ?? input);
+    if (rewritten === input.url) return withGuards(input.url, () => originalFetch(input, init), parts.lang, parts.lines);
+    return withGuards(input.url, () => originalFetch(new Request(rewritten, input), init), parts.lang, parts.lines);
   };
 }
 

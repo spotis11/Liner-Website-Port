@@ -61,9 +61,9 @@ PYEOF
 bash "$ROOT/scripts/keep_classic_scripts.sh"
 
 # 6) version.json manifest
-python - "$ROOT" "$BUILD" <<'PYEOF'
+python - "$ROOT" "$BUILD" "$SHIM_NAME" "$UPD_NAME" <<'PYEOF'
 import datetime, json, os, sys
-root, build = sys.argv[1], sys.argv[2]
+root, build, cur_shim, cur_upd = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 pub = os.path.join(root, "public/liner")
 assets = []
 for dirpath, _, filenames in os.walk(pub):
@@ -73,9 +73,8 @@ for dirpath, _, filenames in os.walk(pub):
         # keep version.json to the CURRENT generation only: old classic scripts
         # stay on disk for cached documents but aren't pre-downloaded by the updater
         import os.path
-        if rel != "shim-9737f92bc7.js" and rel.startswith("shim-"): continue
-        if rel != "updater-23bcadac1a.js" and rel.startswith("updater-"): continue
-        if rel != "fan-features-14026f4569.js" and rel.startswith("fan-features-"): continue
+        if rel.startswith("shim-") and rel != cur_shim: continue
+        if rel.startswith("updater-") and rel != cur_upd: continue
         assets.append({"path": "/liner/" + rel, "bytes": os.path.getsize(full)})
 assets.sort(key=lambda a: -a["bytes"])
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
