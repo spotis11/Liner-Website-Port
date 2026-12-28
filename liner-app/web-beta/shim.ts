@@ -459,6 +459,16 @@ function installWebFetchProxy(): void {
     return response;
   };
 
+  const hasDiscordToken = (init?: RequestInit | Request): boolean => {
+    const headers = init?.headers;
+    if (!headers) return false;
+    if (headers instanceof Headers) return Boolean(headers.get("x-liner-token"));
+    if (Array.isArray(headers)) {
+      return headers.some(([k]) => k.toLowerCase() === "x-liner-token");
+    }
+    return Boolean((headers as Record<string, string>)["x-liner-token"]);
+  };
+
   const translatePartsOf = (init?: RequestInit | Request): { lang: string; lines: string[] } => {
     try {
       if (typeof init?.body === "string") {
@@ -491,7 +501,10 @@ function installWebFetchProxy(): void {
           headers: { "content-type": "application/json" },
         });
       }
-      if (raw.startsWith("/api/discord/applications")) {
+      // Silence only UNAUTHENTICATED probes from the beta's second RPC engine;
+      // requests carrying x-liner-token must reach the Discord REST relay so
+      // artwork registration (external-assets / bot asset upload) still works.
+      if (raw.startsWith("/api/discord/applications") && !hasDiscordToken(init)) {
         return new Response("[]", {
           status: 200,
           headers: { "content-type": "application/json" },
@@ -511,7 +524,7 @@ function installWebFetchProxy(): void {
         headers: { "content-type": "application/json" },
       });
     }
-    if (input.url.startsWith("/api/discord/applications")) {
+    if (input.url.startsWith("/api/discord/applications") && !hasDiscordToken(init ?? input)) {
       return new Response("[]", {
         status: 200,
         headers: { "content-type": "application/json" },
