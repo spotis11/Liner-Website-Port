@@ -107,6 +107,7 @@ export {
   getSessionExpiryMs,
   refreshAuthSession,
   clearAuthSession,
+  isWebsiteSession,
   type AuthUser,
   type AuthTokens,
 } from "./auth-session";
