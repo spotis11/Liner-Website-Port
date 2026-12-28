@@ -69,8 +69,12 @@ async function relay(
 
   // Scheme preference can be provided by the SPA (learned on the first call);
   // otherwise bot is tried first and we transparently fall back to user auth.
+  // Discord's external-assets endpoint is user-token-only — try user auth
+  // first so a bot token doesn't burn a rate-limit slot on a doomed 401/429.
   const order: Array<"bot" | "user"> =
-    schemeHint === "user" ? ["user", "bot"] : ["bot", "user"];
+    schemeHint === "user" || path.endsWith("/external-assets")
+      ? ["user", "bot"]
+      : ["bot", "user"];
 
   const started = Date.now();
   let result: { status: number; body: string; scheme: "bot" | "user" } | null = null;

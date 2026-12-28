@@ -76,11 +76,16 @@ PATCHES = {
             '"edge/key"===t?g.NextResponse.json({key:""}):t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
         ),
     ],
-    # /api/discord/applications: renderer's second RPC engine probes without a token
+    # /api/discord/applications: renderer's second RPC engine probes without a token;
+    # external-assets is user-token-only, so try user scheme before bot
     "[root-of-the-server]__97cbbc81._.js": [
         (
             'if(!a)return Response.json({message:"Missing token header"},{status:400});',
             'if(!a)return (t??[])[0]==="applications"?Response.json([]):Response.json({message:"Missing token header"},{status:400});',
+        ),
+        (
+            'for(let a of"user"===s?["user","bot"]:["bot","user"])',
+            'for(let a of"user"===s||r.endsWith("/external-assets")?["user","bot"]:["bot","user"])',
         ),
     ],
 }
