@@ -154,7 +154,7 @@ const ICON_CAMERA =
 
 const COVER_CSS = `
 .lf-cover-ctl{position:absolute;right:6px;bottom:6px;z-index:25;display:flex;gap:4px;opacity:0;transition:opacity .15s}
-.group:hover .lf-cover-ctl,.lf-cover-ctl:hover{opacity:1}
+.group:hover .lf-cover-ctl,.lf-cover-ctl:hover,.lf-cover-ctl.lf-always{opacity:1}
 .lf-cover-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;cursor:pointer;backdrop-filter:blur(4px);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .lf-cover-btn:hover{background:rgba(0,0,0,.9)}
 .lf-cover-btn svg{width:14px;height:14px}
@@ -219,19 +219,17 @@ function applyToImage(img: HTMLImageElement, id: string): void {
 /** Applies a custom cover to a card's cover box, including multi-image collages. */
 function applyToBox(box: HTMLElement, id: string): void {
   const url = urlCache.get(id);
-  const img = box.querySelector("img:not([data-liner-custom-overlay])") as HTMLImageElement | null;
+  const imgs = Array.from(box.querySelectorAll("img:not([data-liner-custom-overlay])")) as HTMLImageElement[];
   const overlay = box.querySelector("img[data-liner-custom-overlay]") as HTMLImageElement | null;
-  if (img) applyToImage(img, id);
-  if (url) {
-    if (!img) {
-      const ov = overlay ?? doc.createElement("img");
-      ov.setAttribute("data-liner-custom-overlay", "");
-      ov.className = "absolute inset-0 h-full w-full object-cover";
-      if (ov.getAttribute("src") !== url) ov.setAttribute("src", url);
-      if (!overlay) box.appendChild(ov);
-    } else if (overlay) {
-      overlay.remove();
-    }
+  const collage = imgs.length > 1;
+  if (!collage && imgs[0]) applyToImage(imgs[0], id);
+  if (url && (collage || imgs.length === 0)) {
+    // Cover the whole 2x2 collage (or empty placeholder) with one custom image
+    const ov = overlay ?? doc.createElement("img");
+    ov.setAttribute("data-liner-custom-overlay", "");
+    ov.className = "absolute inset-0 z-[1] h-full w-full object-cover";
+    if (ov.getAttribute("src") !== url) ov.setAttribute("src", url);
+    if (!overlay) box.appendChild(ov);
   } else if (overlay) {
     overlay.remove();
   }
@@ -242,7 +240,7 @@ function playlistIdFromHref(href: string | null): string | null {
   const idx = href.indexOf("playlist?id=");
   if (idx < 0) return null;
   const id = new URLSearchParams(href.slice(idx + "playlist?".length)).get("id");
-  return id || null;
+  return id ? id.trim() || null : null;
 }
 
 function excluded(id: string, cardText: string): boolean {
@@ -250,13 +248,17 @@ function excluded(id: string, cardText: string): boolean {
   return /liked songs|on this device/i.test(cardText);
 }
 
-function ensureControls(box: HTMLElement, id: string): void {
+function ensureControls(box: HTMLElement, id: string, always = false): void {
   const key = `lf-cover-ctl-${id}`;
   // Controls are attached to the cover box and keyed by id so React re-renders
   // (which replace only inner nodes or the box) don't leave duplicates.
-  if (box.querySelector(`[data-liner-cover-key="${key}"]`)) return;
+  const existing = box.querySelector(`[data-liner-cover-key="${key}"]`);
+  if (existing) {
+    existing.classList.toggle("lf-always", always);
+    return;
+  }
   const ctl = doc.createElement("div");
-  ctl.className = "lf-cover-ctl";
+  ctl.className = always ? "lf-cover-ctl lf-always" : "lf-cover-ctl";
   ctl.setAttribute("data-liner-cover-key", key);
   const pick = doc.createElement("button");
   pick.type = "button";
@@ -316,26 +318,37 @@ export function applyCustomPlaylistCovers(): void {
     if (a.closest(".group") || box.classList.contains("aspect-square")) ensureControls(box, id);
   }
 
-  // 2) Playlist page hero (hash or search route)
-  const route = `${location.hash} ${location.search}`;
+  // 2) Playlist page hero (hash or search route) — the 0.2.20 beta renders a
+  // 2x2 collage grid (grid-cols-2 + gap-[1.5px]) or a single 280px artwork
+  const route = `${location.hash}${location.search}`;
   const pageId = playlistIdFromHref(route);
   if (pageId && !excluded(pageId, "")) {
-    let hero: HTMLImageElement | null = null;
-    let best = 0;
-    for (const img of doc.querySelectorAll("img")) {
-      if (img.closest('a[href*="playlist?id="]')) continue;
-      const rect = img.getBoundingClientRect();
-      if (rect.width >= 160 && Math.abs(rect.width - rect.height) < 48 && rect.width * rect.height > best) {
-        best = rect.width * rect.height;
-        hero = img;
+    let heroBox: HTMLElement | null = null;
+    for (const grid of doc.querySelectorAll("div.grid.grid-cols-2")) {
+      if ((grid.className || "").includes("gap-[1.5px]") && grid.querySelector("img")) {
+        heroBox = grid.parentElement ?? (grid as HTMLElement);
+        break;
       }
     }
-    if (hero) {
-      applyToImage(hero, pageId);
-      const box = hero.parentElement;
-      if (box && (box.classList.contains("relative") || box.classList.contains("aspect-square"))) {
-        ensureControls(box, pageId);
+    if (!heroBox) {
+      // single-artwork hero: <img sizes="280px"> or largest square > 100px
+      let best = 0;
+      for (const img of doc.querySelectorAll("img")) {
+        if (img.closest('a[href*="playlist?id="]')) continue;
+        const rect = img.getBoundingClientRect();
+        if (
+          rect.width >= 100 &&
+          Math.abs(rect.width - rect.height) < 48 &&
+          rect.width * rect.height > best
+        ) {
+          best = rect.width * rect.height;
+          heroBox = img.parentElement;
+        }
       }
+    }
+    if (heroBox) {
+      applyToBox(heroBox, pageId);
+      ensureControls(heroBox, pageId, true);
     }
   }
 
