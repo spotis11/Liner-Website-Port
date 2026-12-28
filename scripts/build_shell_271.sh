@@ -57,7 +57,10 @@ for d in (os.path.join(root, "public/liner"), os.path.join(root, "liner-app/beta
         open(p, "w", encoding="utf-8", newline="").write(c)
 PYEOF
 
-# 5) version.json manifest
+# 5) restore classic boot scripts from recent generations (cached documents)
+bash "$ROOT/scripts/keep_classic_scripts.sh"
+
+# 6) version.json manifest
 python - "$ROOT" "$BUILD" <<'PYEOF'
 import datetime, json, os, sys
 root, build = sys.argv[1], sys.argv[2]
@@ -67,9 +70,12 @@ for dirpath, _, filenames in os.walk(pub):
     for fn in sorted(filenames):
         full = os.path.join(dirpath, fn)
         rel = os.path.relpath(full, pub).replace(os.sep, "/")
-        # old shim must NOT be listed: the stale-tab guard flags boot shims
-        # absent from version.json and reloads them into the current generation
-        if rel == "shim-1fa8c2c9d9.js": continue
+        # keep version.json to the CURRENT generation only: old classic scripts
+        # stay on disk for cached documents but aren't pre-downloaded by the updater
+        import os.path
+        if rel != "shim-9737f92bc7.js" and rel.startswith("shim-"): continue
+        if rel != "updater-23bcadac1a.js" and rel.startswith("updater-"): continue
+        if rel != "fan-features-14026f4569.js" and rel.startswith("fan-features-"): continue
         assets.append({"path": "/liner/" + rel, "bytes": os.path.getsize(full)})
 assets.sort(key=lambda a: -a["bytes"])
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

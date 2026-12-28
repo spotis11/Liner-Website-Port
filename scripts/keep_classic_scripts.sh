@@ -1,0 +1,44 @@
+#!/bin/bash
+# Keep classic (non-React) boot scripts from recent generations so an open tab
+# holding an older cached index.html never gets 404s for its shim/updater/fan
+# layer while booting. Classic scripts cannot load React chunks or create a
+# second Router, unlike old player-*/ui-* chunks, which MUST be removed.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+# script -> commit that added it
+KEEP=(
+  "shim-1fa8c2c9d9.js:6953165"
+  "shim-28ea9b3764.js:6d1cf46"
+  "shim-301a553be3.js:a4b7cbb"
+  "shim-9737f92bc7.js:070b91f"
+  "updater-d684bfd602.js:6953165"
+  "updater-a6d68e30d2.js:d1cdb88"
+  "updater-6938c8005c.js:a4b7cbb"
+  "updater-9cc86cb218.js:3da7aaa"
+  "updater-23bcadac1a.js:070b91f"
+  "fan-features-3e75fdd803.js:17da7d0"
+  "fan-features-e7857d29bb.js:b56e2e8"
+  "fan-features-b2d3c0c6f8.js:3da7aaa"
+  "fan-features-14026f4569.js:070b91f"
+)
+
+for entry in "${KEEP[@]}"; do
+  name="${entry%%:*}"
+  rev="${entry##*:}"
+  # Keep current generation if already present on disk
+  has_file=0
+  for d in "$ROOT/public/liner" "$ROOT/liner-app/beta-renderer/dist"; do
+    [ -s "$d/$name" ] && has_file=1
+  done
+  [ "$has_file" -eq 1 ] && continue
+  tmp="$(mktemp)"
+  if git show "$rev:public/liner/$name" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+    for d in "$ROOT/public/liner" "$ROOT/liner-app/beta-renderer/dist"; do
+      cp "$tmp" "$d/$name"
+    done
+  fi
+  rm -f "$tmp"
+done
+echo "classic compatibility scripts retained: $(ls "$ROOT/public/liner"/{shim,updater,fan-features}-*.js | wc -l)"

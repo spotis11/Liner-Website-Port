@@ -1,7 +1,7 @@
 {
  "version": "2.7.1",
  "build": "1a929fb97e",
- "generatedAt": "2026-12-28T08:16:23Z",
+ "generatedAt": "2026-12-28T10:50:18Z",
  "assets": [
   {
    "path": "/liner/assets/player-qI5tw-YYJQoKiS.js",
@@ -156,10 +156,6 @@
    "bytes": 19829
   },
   {
-   "path": "/liner/updater-d684bfd602.js",
-   "bytes": 19829
-  },
-  {
    "path": "/liner/assets/comic-neue-latin-400-normal-BdhG8RSD.woff2",
    "bytes": 19572
   },
@@ -249,7 +245,7 @@
   },
   {
    "path": "/liner/version.json",
-   "bytes": 7254
+   "bytes": 7180
   },
   {
    "path": "/liner/assets/patron-B6F3FbVQ.svg",
