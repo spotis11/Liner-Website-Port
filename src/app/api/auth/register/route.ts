@@ -11,8 +11,25 @@ import { scheduleDbMirror } from "@/lib/db";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** POST /api/auth/register — create an account in the website's own database. */
-export async function POST(req: NextRequest) {
+/**
+ * POST /api/auth/register — blocked on the web port.
+ *
+ * Sign-ups happen on tryliner.fun (or the desktop app), never here; the UI
+ * shows a notice card with a direct link, and this endpoint refuses account
+ * creation outright (client-side-only blocks can be bypassed).
+ */
+export async function POST(_req: NextRequest) {
+  return NextResponse.json(
+    {
+      error: "You can't create an account here — sign up at https://tryliner.fun",
+      code: "SIGNUP_DISABLED",
+    },
+    { status: 403 },
+  );
+}
+
+/** Kept for reference: the original desktop-era registration handler. */
+export async function disabledCreateAccount(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {

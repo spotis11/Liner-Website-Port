@@ -48,6 +48,13 @@ PATCHES = {
             '"access-control-allow-methods":"GET, HEAD, POST, PUT, PATCH, OPTIONS"',
         ),
     ],
+    # /api/auth/register: no account creation on the web port (notice-only sign-up)
+    "[root-of-the-server]__47f623fd._.js": [
+        (
+            "async function C(e){try{let t=await e.json().catch(()=>null);",
+            'async function C(e){return v.NextResponse.json({error:"You can\\u2019t create an account here \\u2014 sign up at https://tryliner.fun",code:"SIGNUP_DISABLED"},{status:403});}async function C0(e){try{let t=await e.json().catch(()=>null);',
+        ),
+    ],
 }
 
 for name, pairs in PATCHES.items():
