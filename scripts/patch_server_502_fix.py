@@ -55,6 +55,34 @@ PATCHES = {
             'async function C(e){return v.NextResponse.json({error:"You can\\u2019t create an account here \\u2014 sign up at https://tryliner.fun",code:"SIGNUP_DISABLED"},{status:403});}async function C0(e){try{let t=await e.json().catch(()=>null);',
         ),
     ],
+    # /api/ai-translate: hand off to browser-side Google instead of 502
+    "_d23ea16d._.js": [
+        (
+            "return Response.json({error:`Translation failed — ${R??b??\"translators unavailable\"}`},{status:502});",
+            "return Response.json({lines:[],browserFallback:!0});",
+        ),
+    ],
+    # /api/ai-translate/align: best-effort all-null maps instead of 502
+    "_bd58ed04._.js": [
+        (
+            'return Response.json({error:"Word alignment unavailable",cause:"none"===(0,n.getZaiConfigOrigin)()?"sdk-config-missing":"model-transport",...t?{detail:t}:{},...i?{relay:i}:{}},{status:502,headers:{"cache-control":"no-store"}})',
+            'return Response.json({maps:s.map(()=>null)},{headers:{"cache-control":"no-store"}})',
+        ),
+    ],
+    # /v1/edge/key: upstream removed this route (404); answer empty key locally
+    "node_modules_next_dist_esm_build_templates_app-route_28b14039.js": [
+        (
+            '"edge/key"===t||t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
+            '"edge/key"===t?g.NextResponse.json({key:""}):t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
+        ),
+    ],
+    # /api/discord/applications: renderer's second RPC engine probes without a token
+    "[root-of-the-server]__97cbbc81._.js": [
+        (
+            'if(!a)return Response.json({message:"Missing token header"},{status:400});',
+            'if(!a)return (t??[])[0]==="applications"?Response.json([]):Response.json({message:"Missing token header"},{status:400});',
+        ),
+    ],
 }
 
 for name, pairs in PATCHES.items():

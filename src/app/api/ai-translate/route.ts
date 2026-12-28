@@ -583,15 +583,13 @@ export async function POST(request: NextRequest) {
 
   const translatedAny = translated.some((value) => value !== null);
   if (!translatedAny) {
+    // The platform LLM's egress is unreliable on Cloudflare Workers (ECONNRESET),
+    // and both public machine-translation endpoints rate-limit datacenter IPs.
+    // Instead of answering 502, hand the job back to the browser: the web shim
+    // translates via Google directly from the visitor's own network.
     return Response.json(
-      {
-        error: `Translation failed — ${
-          relayError ??
-          firstSdkError ??
-          "translators unavailable"
-        }`,
-      },
-      { status: 502 },
+      { lines: [], browserFallback: true },
+      { headers: { "cache-control": "no-store" } },
     );
   }
 

@@ -23,6 +23,10 @@ export const runtime = "nodejs";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
+function path0IsApplications(segments?: string[]): boolean {
+  return segments?.[0] === "applications";
+}
+
 function isAllowedPath(path: string): boolean {
   return path === "users/@me" || path.startsWith("applications/");
 }
@@ -109,6 +113,11 @@ async function handle(
 ): Promise<Response> {
   const token = request.headers.get("x-liner-token");
   if (!token) {
+    // The beta's second Discord RPC engine probes /api/discord/applications
+    // without a token; answer harmlessly instead of logging 400s.
+    if (path0IsApplications((await ctx.params).path)) {
+      return Response.json([]);
+    }
     return Response.json({ message: "Missing token header" }, { status: 400 });
   }
   const path = (pathSegments ?? []).join("/");

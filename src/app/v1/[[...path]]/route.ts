@@ -1358,7 +1358,9 @@ async function websiteDispatch(
   // challenge → 503 UPSTREAM_BLOCKED). The relay now signs the call itself and
   // rides its own Liner account (forwardWithService — verified live 2026-12-07).
   if (route === "edge/key") {
-    return forwardWithService(req, `/v1/${route}${search}`, bodyBytes);
+    // Upstream removed /v1/edge/key (404 ROUTE_NOT_FOUND); the web bridge's
+    // setEdgeKey is a no-op, so answer with an empty key locally.
+    return NextResponse.json({ key: "" });
   }
   if (route.startsWith("me/radio/")) {
     // station start (GET /v1/me/radio/:id?k=N) and the fallback recorder

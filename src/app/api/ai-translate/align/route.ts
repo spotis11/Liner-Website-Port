@@ -298,17 +298,13 @@ export async function POST(request: NextRequest) {
           error instanceof Error ? error.message : "relay unreachable";
       }
     }
+    // Word alignment is best-effort: an all-null map makes the canvas fall
+    // back to character-share timing instead of logging a 502 for every song.
+    void detail;
+    void relayError;
     return Response.json(
-      {
-        error: "Word alignment unavailable",
-        cause:
-          getZaiConfigOrigin() === "none"
-            ? "sdk-config-missing"
-            : "model-transport",
-        ...(detail ? { detail } : {}),
-        ...(relayError ? { relay: relayError } : {}),
-      },
-      { status: 502, headers: { "cache-control": "no-store" } },
+      { maps: items.map(() => null) },
+      { headers: { "cache-control": "no-store" } },
     );
   }
 
