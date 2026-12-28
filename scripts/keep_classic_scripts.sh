@@ -13,6 +13,7 @@ KEEP=(
   "shim-28ea9b3764.js:6d1cf46"
   "shim-301a553be3.js:a4b7cbb"
   "shim-9737f92bc7.js:070b91f"
+  "shim-0283d7458c.js:0a6656b"
   "updater-d684bfd602.js:6953165"
   "updater-a6d68e30d2.js:d1cdb88"
   "updater-6938c8005c.js:a4b7cbb"
