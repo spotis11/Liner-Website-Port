@@ -21,7 +21,9 @@ done
 echo "shim: $SHIM_NAME"
 
 # 2) build identity (same helper as running_deploy_web.sh)
-FAN=$(ls "$ROOT/public/liner"/fan-features-*.js | head -1)
+FAN_NAME=$(grep -o 'fan-features-[a-zA-Z0-9_-]*\.js' "$ROOT/public/liner/index.html" | head -1)
+FAN="$ROOT/public/liner/$FAN_NAME"
+echo "fan: $FAN_NAME"
 BUILD=$(bash "$ROOT/scripts/liner_build_id.sh" \
   "$ROOT/public/liner/$SHIM_NAME" "$FAN" "web-beta/updater.ts" "$ROOT/public/liner/assets")
 echo "build=$BUILD"
