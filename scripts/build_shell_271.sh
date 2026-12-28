@@ -11,7 +11,11 @@ npx --yes esbuild web-beta/shim.ts --bundle --format=iife --target=es2022 --mini
 SHIM_HASH=$(sha1_10 "web-beta/shim.js")
 SHIM_NAME="shim-$SHIM_HASH.js"
 for d in "$ROOT/public/liner" "$ROOT/liner-app/beta-renderer/dist"; do
-  rm -f "$d"/shim-*.js
+  # keep shim-1fa8c2c9d9.js as a classic bootstrap fallback for cached documents
+  for old in "$d"/shim-*.js; do
+    [ -e "$old" ] || continue
+    [ "$(basename "$old")" = "shim-1fa8c2c9d9.js" ] || rm -f "$old"
+  done
   cp "web-beta/shim.js" "$d/$SHIM_NAME"
 done
 echo "shim: $SHIM_NAME"
@@ -30,7 +34,11 @@ npx --yes esbuild web-beta/updater.ts --bundle --format=iife --target=es2022 --m
 UPD_HASH=$(sha1_10 "web-beta/updater.js")
 UPD_NAME="updater-$UPD_HASH.js"
 for d in "$ROOT/public/liner" "$ROOT/liner-app/beta-renderer/dist"; do
-  rm -f "$d"/updater-*.js
+  # keep updater-d684bfd602.js for cached documents to run the update flow
+  for old in "$d"/updater-*.js; do
+    [ -e "$old" ] || continue
+    [ "$(basename "$old")" = "updater-d684bfd602.js" ] || rm -f "$old"
+  done
   cp "web-beta/updater.js" "$d/$UPD_NAME"
 done
 echo "updater: $UPD_NAME"
@@ -59,6 +67,9 @@ for dirpath, _, filenames in os.walk(pub):
     for fn in sorted(filenames):
         full = os.path.join(dirpath, fn)
         rel = os.path.relpath(full, pub).replace(os.sep, "/")
+        # old shim must NOT be listed: the stale-tab guard flags boot shims
+        # absent from version.json and reloads them into the current generation
+        if rel == "shim-1fa8c2c9d9.js": continue
         assets.append({"path": "/liner/" + rel, "bytes": os.path.getsize(full)})
 assets.sort(key=lambda a: -a["bytes"])
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
