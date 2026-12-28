@@ -1,0 +1,379 @@
+/*
+ * Custom playlist covers for the 0.2.20 beta web shell.
+ *
+ * Restores the classic fan UI's custom playlist pictures (except Liked Songs).
+ * The Liner backend has no cover-upload endpoint, so covers live in IndexedDB
+ * `liner_custom_covers_v1` / store `covers`, keyed by playlist id — the SAME
+ * database and schema as the older classic UI, so previously picked covers
+ * carry over. Images are center-cropped to 600x600 JPEG; animated GIFs keep
+ * their bytes untouched so they still animate.
+ */
+
+const DB_NAME = "liner_custom_covers_v1";
+const DB_VERSION = 1;
+const STORE = "covers";
+const COVER_SIZE = 600;
+export const CHANGE_EVENT = "custom-covers:changed";
+
+interface CoverRecord { id: string; blob: Blob; updatedAt: number }
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+const urlCache = new Map<string, string>(); // playlist id -> object URL
+
+function openDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+  });
+  return dbPromise;
+}
+
+function reqPromise<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+function notify(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** Loads all stored custom covers into the object-URL cache. */
+export async function loadCustomCovers(): Promise<Map<string, string>> {
+  try {
+    const db = await openDb();
+    const rows = await reqPromise(db.transaction(STORE, "readonly").objectStore(STORE).getAll() as IDBRequest<CoverRecord[]>);
+    for (const [id, url] of urlCache) {
+      if (!rows.some((r) => r.id === id)) {
+        URL.revokeObjectURL(url);
+        urlCache.delete(id);
+      }
+    }
+    for (const row of rows) {
+      if (!row.blob) continue;
+      const existing = urlCache.get(row.id);
+      if (!existing) urlCache.set(row.id, URL.createObjectURL(row.blob));
+    }
+  } catch { /* private mode / no IDB */ }
+  return urlCache;
+}
+
+export async function setCustomCover(id: string, blob: Blob): Promise<void> {
+  const db = await openDb();
+  await reqPromise(db.transaction(STORE, "readwrite").objectStore(STORE).put({ id, blob, updatedAt: Date.now() }));
+  const prev = urlCache.get(id);
+  if (prev) URL.revokeObjectURL(prev);
+  urlCache.set(id, URL.createObjectURL(blob));
+  notify();
+}
+
+export async function removeCustomCover(id: string): Promise<void> {
+  const db = await openDb();
+  await reqPromise(db.transaction(STORE, "readwrite").objectStore(STORE).delete(id));
+  const prev = urlCache.get(id);
+  if (prev) URL.revokeObjectURL(prev);
+  urlCache.delete(id);
+  notify();
+}
+
+/** Detects animated GIFs by header + Graphic Control Extension count. */
+export async function isAnimatedGif(blob: Blob): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+  const sig = String.fromCharCode(...head.slice(0, 6));
+  if (sig !== "GIF89a" && sig !== "GIF87a") return false;
+  let frames = 0;
+  for (let i = 0; i < head.length - 1; i++) {
+    if (head[i] === 0x21 && head[i + 1] === 0xf9) frames += 1;
+  }
+  return frames >= 2;
+}
+
+async function loadBitmap(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
+    } catch { /* fall through */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("image decode failed"));
+      img.src = url;
+    });
+    return img;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+}
+
+export async function fileToSquareCoverBlob(file: Blob): Promise<Blob> {
+  if (await isAnimatedGif(file)) return file;
+  const bitmap = await loadBitmap(file);
+  try {
+    const w = "width" in bitmap ? bitmap.width : bitmap.naturalWidth;
+    const h = "height" in bitmap ? bitmap.height : bitmap.naturalHeight;
+    const side = Math.min(w, h);
+    const sx = (w - side) / 2;
+    const sy = (h - side) / 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = COVER_SIZE;
+    canvas.height = COVER_SIZE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas 2d unavailable");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, COVER_SIZE, COVER_SIZE);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.86));
+    if (!blob) throw new Error("canvas encode failed");
+    return blob;
+  } finally {
+    if ("close" in bitmap) (bitmap as ImageBitmap).close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DOM integration — library grid cards, playlist page hero, sidebar thumbnails
+// ---------------------------------------------------------------------------
+
+const ORIG_SRC = new WeakMap<HTMLImageElement, string>();
+const ICON_CAMERA =
+  "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.31.4-1.51 1z";
+
+const COVER_CSS = `
+.lf-cover-ctl{position:absolute;right:6px;bottom:6px;z-index:25;display:flex;gap:4px;opacity:0;transition:opacity .15s}
+.group:hover .lf-cover-ctl,.lf-cover-ctl:hover{opacity:1}
+.lf-cover-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;cursor:pointer;backdrop-filter:blur(4px);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.lf-cover-btn:hover{background:rgba(0,0,0,.9)}
+.lf-cover-btn svg{width:14px;height:14px}
+`;
+
+function icon(paths: string): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const p of paths.split("|")) {
+    const path = doc.createElementNS(ns, "path");
+    path.setAttribute("d", p);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+const doc = document;
+let fileInput: HTMLInputElement | null = null;
+let pendingId: string | null = null;
+
+function openPicker(id: string): void {
+  pendingId = id;
+  if (!fileInput) {
+    fileInput = doc.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "image/*";
+    fileInput.style.display = "none";
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput?.files?.[0];
+      const target = pendingId;
+      pendingId = null;
+      if (fileInput) fileInput.value = "";
+      if (!file || !target) return;
+      try {
+        await setCustomCover(target, await fileToSquareCoverBlob(file));
+      } catch (err) {
+        console.warn("[liner] custom playlist cover failed:", err);
+      }
+    });
+    doc.body.appendChild(fileInput);
+  }
+  fileInput.click();
+}
+
+function applyToImage(img: HTMLImageElement, id: string): void {
+  const url = urlCache.get(id);
+  if (url) {
+    if (!ORIG_SRC.has(img)) ORIG_SRC.set(img, img.getAttribute("src") ?? "");
+    if (img.getAttribute("src") !== url) img.setAttribute("src", url);
+  } else {
+    const orig = ORIG_SRC.get(img);
+    if (orig !== undefined && img.getAttribute("src") !== orig) img.setAttribute("src", orig);
+  }
+}
+
+/** Applies a custom cover to a card's cover box, including multi-image collages. */
+function applyToBox(box: HTMLElement, id: string): void {
+  const url = urlCache.get(id);
+  const img = box.querySelector("img:not([data-liner-custom-overlay])") as HTMLImageElement | null;
+  const overlay = box.querySelector("img[data-liner-custom-overlay]") as HTMLImageElement | null;
+  if (img) applyToImage(img, id);
+  if (url) {
+    if (!img) {
+      const ov = overlay ?? doc.createElement("img");
+      ov.setAttribute("data-liner-custom-overlay", "");
+      ov.className = "absolute inset-0 h-full w-full object-cover";
+      if (ov.getAttribute("src") !== url) ov.setAttribute("src", url);
+      if (!overlay) box.appendChild(ov);
+    } else if (overlay) {
+      overlay.remove();
+    }
+  } else if (overlay) {
+    overlay.remove();
+  }
+}
+
+function playlistIdFromHref(href: string | null): string | null {
+  if (!href) return null;
+  const idx = href.indexOf("playlist?id=");
+  if (idx < 0) return null;
+  const id = new URLSearchParams(href.slice(idx + "playlist?".length)).get("id");
+  return id || null;
+}
+
+function excluded(id: string, cardText: string): boolean {
+  if (id === "likes" || id === "cached" || id === "local") return true;
+  return /liked songs|on this device/i.test(cardText);
+}
+
+function ensureControls(box: HTMLElement, id: string): void {
+  const key = `lf-cover-ctl-${id}`;
+  // Controls are attached to the cover box and keyed by id so React re-renders
+  // (which replace only inner nodes or the box) don't leave duplicates.
+  if (box.querySelector(`[data-liner-cover-key="${key}"]`)) return;
+  const ctl = doc.createElement("div");
+  ctl.className = "lf-cover-ctl";
+  ctl.setAttribute("data-liner-cover-key", key);
+  const pick = doc.createElement("button");
+  pick.type = "button";
+  pick.className = "lf-cover-btn";
+  pick.title = "Change playlist cover";
+  pick.setAttribute("aria-label", "Change playlist cover");
+  pick.appendChild(icon(ICON_CAMERA));
+  pick.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openPicker(id);
+  });
+  ctl.appendChild(pick);
+  if (urlCache.has(id)) {
+    const clear = doc.createElement("button");
+    clear.type = "button";
+    clear.className = "lf-cover-btn";
+    clear.title = "Remove custom cover";
+    clear.setAttribute("aria-label", "Remove custom cover");
+    clear.textContent = "✕";
+    clear.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void removeCustomCover(id);
+    });
+    ctl.appendChild(clear);
+  }
+  box.appendChild(ctl);
+}
+
+function removeStaleControls(): void {
+  for (const ctl of doc.querySelectorAll(".lf-cover-ctl")) {
+    const key = ctl.getAttribute("data-liner-cover-key") ?? "";
+    const id = key.replace(/^lf-cover-ctl-/, "");
+    const parent = ctl.parentElement;
+    if (!parent || !parent.isConnected || (urlCache.has(id) ? ctl.children.length !== 2 : ctl.children.length !== 1)) {
+      ctl.remove();
+    }
+  }
+}
+
+/** Runs one DOM pass; cheap enough for MutationObserver + interval. */
+export function applyCustomPlaylistCovers(): void {
+  const titleById = new Map<string, string>();
+
+  // 1) Library grid cards (link to /library/playlist?id=<id>)
+  for (const link of doc.querySelectorAll('a[href*="playlist?id="]')) {
+    const a = link as HTMLAnchorElement;
+    const id = playlistIdFromHref(a.getAttribute("href"));
+    if (!id) continue;
+    const text = (a.textContent ?? "").trim();
+    if (excluded(id, text)) continue;
+    titleById.set(id, text.split(/\s+/).slice(0, 4).join(" ").toLowerCase());
+    const box = (a.querySelector("div.aspect-square") ?? a.querySelector("img")?.parentElement) as HTMLElement | null;
+    if (!box) continue;
+    applyToBox(box, id);
+    if (a.closest(".group") || box.classList.contains("aspect-square")) ensureControls(box, id);
+  }
+
+  // 2) Playlist page hero (hash or search route)
+  const route = `${location.hash} ${location.search}`;
+  const pageId = playlistIdFromHref(route);
+  if (pageId && !excluded(pageId, "")) {
+    let hero: HTMLImageElement | null = null;
+    let best = 0;
+    for (const img of doc.querySelectorAll("img")) {
+      if (img.closest('a[href*="playlist?id="]')) continue;
+      const rect = img.getBoundingClientRect();
+      if (rect.width >= 160 && Math.abs(rect.width - rect.height) < 48 && rect.width * rect.height > best) {
+        best = rect.width * rect.height;
+        hero = img;
+      }
+    }
+    if (hero) {
+      applyToImage(hero, pageId);
+      const box = hero.parentElement;
+      if (box && (box.classList.contains("relative") || box.classList.contains("aspect-square"))) {
+        ensureControls(box, pageId);
+      }
+    }
+  }
+
+  // 3) Sidebar / pinned thumbnail images matched by playlist title
+  if (titleById.size > 0) {
+    for (const img of doc.querySelectorAll("img")) {
+      if (img.closest('a[href*="playlist?id="]')) continue;
+      const alt = (img.getAttribute("alt") ?? "").trim().toLowerCase();
+      if (!alt) continue;
+      for (const [id, title] of titleById) {
+        if (title && (alt === title || alt.startsWith(title))) {
+          const rect = img.getBoundingClientRect();
+          if (rect.width <= 80 && rect.width > 0) applyToImage(img, id);
+          break;
+        }
+      }
+    }
+  }
+
+  removeStaleControls();
+}
+
+export function installCustomPlaylistCovers(): void {
+  const style = doc.createElement("style");
+  style.setAttribute("data-liner-cover-css", "");
+  style.textContent = COVER_CSS;
+  doc.head.appendChild(style);
+  void loadCustomCovers().then(applyCustomPlaylistCovers);
+  window.addEventListener(CHANGE_EVENT, () => {
+    void loadCustomCovers().then(applyCustomPlaylistCovers);
+  });
+  window.addEventListener("hashchange", applyCustomPlaylistCovers);
+  window.addEventListener("popstate", applyCustomPlaylistCovers);
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    setTimeout(() => { pending = false; applyCustomPlaylistCovers(); }, 250);
+  }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href"] });
+  setInterval(applyCustomPlaylistCovers, 1500);
+}

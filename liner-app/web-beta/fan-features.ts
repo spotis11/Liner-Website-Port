@@ -23,6 +23,8 @@
  *     with the persisted store as a boot-time fallback.
  */
 
+import { installCustomPlaylistCovers } from "./customPlaylistCovers";
+
 interface FanWin extends Window {
   /** mirrored by the renderer's fanBridge — the app's own AI translate */
   __linerAiTranslateEnabled?: boolean;
@@ -626,6 +628,7 @@ function scheduleScan(): void {
 function boot(): void {
   doc.head.appendChild(el("style", { id: "liner-fan-css", text: FAN_CSS }));
   installFetchWatch();
+  installCustomPlaylistCovers();
   scanDom();
   new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
   window.addEventListener("resize", scheduleScan);
