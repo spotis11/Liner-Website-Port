@@ -1926,6 +1926,7 @@
     "add_friend": "Add friend",
     "friend_status": "Friends",
     "friend_since": "Friends since {date}",
+    "website_user": "Website User",
     "friend_remove": "Remove from friends",
     "request_sent": "Request sent",
     "request_cancel": "Cancel request",

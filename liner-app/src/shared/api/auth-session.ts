@@ -16,7 +16,7 @@ export type WebAuthTokens = AuthTokens & {
   expiresAt?: number | string;
 };
 
-function isWebsiteSession(s: AuthTokens | null): boolean {
+export function isWebsiteSession(s: AuthTokens | null): boolean {
   return (
     !!s &&
     (s.refreshToken.startsWith("rt_") || s.accessToken.startsWith("at_"))

@@ -8,6 +8,7 @@ import {
   useSavedTracksStore,
 } from "@/features/library/saved";
 import { userDisplayName } from "@/entities/user";
+import { showsWebsiteUserBadge, WebsiteUserBadge } from "@/entities/badge";
 
 interface SettingsUserFooterProps {
   onClose: () => void;
@@ -18,6 +19,7 @@ export function SettingsUserFooter({ onClose }: SettingsUserFooterProps) {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const displayName = userDisplayName(user) ?? "Liner";
+  const websiteUser = !!user && showsWebsiteUserBadge();
   const handle = user?.username
     ? `@${user.username}`
     : (user?.email ?? t("settings.manage_account"));
@@ -54,8 +56,16 @@ export function SettingsUserFooter({ onClose }: SettingsUserFooterProps) {
           />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[2px] font-sans">
-          <span className="truncate text-body leading-[16px] font-[500] text-text-primary">
-            {displayName}
+          <span className="flex min-w-0 items-center gap-[5px]">
+            <span className="min-w-0 truncate text-body leading-[16px] font-[500] text-text-primary">
+              {displayName}
+            </span>
+            {websiteUser ? (
+              <WebsiteUserBadge
+                label={t("profile.website_user")}
+                className="text-body"
+              />
+            ) : null}
           </span>
           <span className="truncate text-caption leading-[15px] text-text-tertiary">
             {handle}

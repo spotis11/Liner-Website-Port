@@ -1,7 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { useAuthStore } from "@/features/auth";
 import { useMyBadges } from "@/features/discord";
-import { LinerBadges } from "@/entities/badge";
+import {
+  LinerBadges,
+  showsWebsiteUserBadge,
+  WebsiteUserBadge,
+} from "@/entities/badge";
 import type { ProfileBadge } from "@/shared/contracts";
 import type { PublicUser } from "@/entities/user";
 import { useTranslation } from "@/languages";
@@ -25,10 +29,19 @@ function ownProfile(
   identity: ProfileIdentityFields | null,
   apiModules: ProfileModule[] | null,
   badges: ProfileBadge[],
+  websiteUserLabel: string | null,
 ): ProfileCard {
   const username = user.username ?? "";
+  const badge = websiteUserLabel ? (
+    <span className="flex items-baseline gap-2">
+      <WebsiteUserBadge label={websiteUserLabel} />
+      <LinerBadges badges={badges} />
+    </span>
+  ) : badges.length > 0 ? (
+    <LinerBadges badges={badges} />
+  ) : null;
   return {
-    ...(badges.length > 0 ? { badge: <LinerBadges badges={badges} /> } : {}),
+    ...(badge ? { badge } : {}),
     // a few old accounts have neither a name nor a username: the email's name stands in
     displayName: user.displayName || username || emailName(user.email),
     username,
@@ -52,6 +65,9 @@ export default function ProfileModalTestButton() {
 function OwnProfileButton({ user }: { user: PublicUser }) {
   const { t } = useTranslation();
   const badges = useMyBadges();
+  const websiteUserLabel = showsWebsiteUserBadge()
+    ? t("profile.website_user")
+    : null;
   const [open, setOpen] = useState(false);
   const [friendsTab, setFriendsTab] = useState<FriendsTab | null>(null);
   const [local, setLocal] = useState<Partial<ProfileCard>>({});
@@ -66,12 +82,20 @@ function OwnProfileButton({ user }: { user: PublicUser }) {
 
   const profile = useMemo(
     () => ({
-      ...ownProfile(user, identity, mine.modules, badges),
+      ...ownProfile(user, identity, mine.modules, badges, websiteUserLabel),
       live: "own" as const,
       ...local,
       moduleLayout: mine.layout,
     }),
-    [user, identity, mine.modules, badges, mine.layout, local],
+    [
+      user,
+      identity,
+      mine.modules,
+      badges,
+      websiteUserLabel,
+      mine.layout,
+      local,
+    ],
   );
 
   // the link names the profile by username; an account with none has nothing to share yet
