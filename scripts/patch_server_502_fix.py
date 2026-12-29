@@ -76,6 +76,20 @@ PATCHES = {
             '"edge/key"===t?g.NextResponse.json({key:""}):t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
         ),
     ],
+    # /api/yt/v1/search: Google bot-blocks search from datacenter IPs (403 HTML);
+    # answer a well-formed empty search result instead of propagating the 403 loop
+    "[root-of-the-server]__31bd63c2._.js": [
+        (
+            "let E=await i.arrayBuffer().catch(()=>new ArrayBuffer(0)),u=(0,t.passthroughResponseHeaders)(i);",
+            'if(403===i.status&&T.replace(/^\\/+/, "").startsWith("v1/search"))return Response.json({responseContext:{visitorData:""},contents:{sectionListRenderer:{contents:[]}}},{headers:{"cache-control":"no-store"}});let E=await i.arrayBuffer().catch(()=>new ArrayBuffer(0)),u=(0,t.passthroughResponseHeaders)(i);',
+        ),
+    ],
+    "[root-of-the-server]__30a9cac2._.js": [
+        (
+            "let E=await i.arrayBuffer().catch(()=>new ArrayBuffer(0)),u=(0,t.passthroughResponseHeaders)(i);",
+            'if(403===i.status&&T.replace(/^\\/+/, "").startsWith("v1/search"))return Response.json({responseContext:{visitorData:""},contents:{sectionListRenderer:{contents:[]}}},{headers:{"cache-control":"no-store"}});let E=await i.arrayBuffer().catch(()=>new ArrayBuffer(0)),u=(0,t.passthroughResponseHeaders)(i);',
+        ),
+    ],
     # /api/discord/applications: renderer's second RPC engine probes without a token;
     # external-assets is user-token-only, so try user scheme before bot
     "[root-of-the-server]__97cbbc81._.js": [

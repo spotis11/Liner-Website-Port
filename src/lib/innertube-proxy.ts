@@ -95,6 +95,22 @@ export async function proxyInnertube(
     return Response.json({ error: "Innertube upstream failed", message }, { status: 502 });
   }
 
+  // YouTube bot-blocks /v1/search from datacenter IPs (403 HTML "Sorry...")
+  // for every client profile, while /browse etc. still work. Propagating the
+  // 403 makes the renderer mint a fresh visitorData and retry in a loop.
+  // Answer with a well-formed empty search result instead: the Liner catalog
+  // search still works and the console stays clean.
+  const relName = relative.replace(/^\/+/, "");
+  if (upstream.status === 403 && relName.startsWith("v1/search")) {
+    return Response.json(
+      {
+        responseContext: { visitorData: "" },
+        contents: { sectionListRenderer: { contents: [] } },
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const buffer = await upstream.arrayBuffer().catch(() => new ArrayBuffer(0));
   const outHeaders = passthroughResponseHeaders(upstream);
   outHeaders.delete("content-length");
