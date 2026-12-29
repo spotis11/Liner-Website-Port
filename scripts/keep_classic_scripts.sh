@@ -20,6 +20,7 @@ KEEP=(
   "updater-9cc86cb218.js:3da7aaa"
   "updater-c3fe5b186e.js:0a6656b"
   "updater-9630063621.js:c69861f"
+  "updater-7081c8cdab.js:7225da6"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"
