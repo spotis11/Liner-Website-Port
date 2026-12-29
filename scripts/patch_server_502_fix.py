@@ -69,11 +69,17 @@ PATCHES = {
             'return Response.json({maps:s.map(()=>null)},{headers:{"cache-control":"no-store"}})',
         ),
     ],
-    # /v1/edge/key: upstream removed this route (404); answer empty key locally
+    # /v1/edge/key: upstream removed this route (404); answer empty key locally.
+    # /v1/auth/register: account creation disabled on the web port (403); the
+    # renderer posts here, so this guard must run before any relay forwarding.
     "node_modules_next_dist_esm_build_templates_app-route_28b14039.js": [
         (
             '"edge/key"===t||t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
             '"edge/key"===t?g.NextResponse.json({key:""}):t.startsWith("me/radio/")||/^tracks\\/[^/]+\\/playback$/.test(t)?eh(e,`/v1/${t}${r}`,a):ep(e,`/v1/${t}${r}`,a)',
+        ),
+        (
+            'if("health"===n)return g.NextResponse.json({status:"ok",upstream:!0});',
+            'if("health"===n)return g.NextResponse.json({status:"ok",upstream:!0});if("auth/register"===n)return g.NextResponse.json({error:"You can\\u2019t create an account here \\u2014 sign up at https://tryliner.fun",code:"SIGNUP_DISABLED"},{status:403});',
         ),
     ],
     # /api/yt/v1/search: Google bot-blocks search from datacenter IPs (403 HTML);

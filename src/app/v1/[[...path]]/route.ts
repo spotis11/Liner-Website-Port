@@ -1637,6 +1637,20 @@ async function handle(
     return NextResponse.json({ status: "ok", upstream: true });
   }
 
+  // Account creation is disabled on the web port: the login screen shows a
+  // "can't create an account here" notice with a tryliner.fun link, and this
+  // endpoint refuses outright (the renderer posts to /v1/auth/register, so
+  // blocking only /api/auth/register would let the relay create accounts).
+  if (route === "auth/register") {
+    return NextResponse.json(
+      {
+        error: "You can't create an account here — sign up at https://tryliner.fun",
+        code: "SIGNUP_DISABLED",
+      },
+      { status: 403 },
+    );
+  }
+
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
   const bodyBytes = await bufferBody(req);
 
