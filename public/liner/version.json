@@ -1,7 +1,7 @@
 {
  "version": "2.7.1",
- "build": "7186b9fd96",
- "generatedAt": "2026-12-29T08:00:28Z",
+ "build": "c9cb0889f5",
+ "generatedAt": "2026-12-29T08:06:32Z",
  "assets": [
   {
    "path": "/liner/assets/player-qI5tw-fsqOjaIV.js",
@@ -152,6 +152,10 @@
    "bytes": 28510
   },
   {
+   "path": "/liner/fan-features-0fc0d51576.js",
+   "bytes": 28476
+  },
+  {
    "path": "/liner/fan-features-e6212ffb54.js",
    "bytes": 28224
   },
@@ -184,7 +188,7 @@
    "bytes": 21153
   },
   {
-   "path": "/liner/updater-3b1486515e.js",
+   "path": "/liner/updater-c36e6aa2bd.js",
    "bytes": 19829
   },
   {
@@ -281,7 +285,7 @@
   },
   {
    "path": "/liner/version.json",
-   "bytes": 7890
+   "bytes": 8048
   },
   {
    "path": "/liner/assets/patron-B6F3FbVQ.svg",
