@@ -353,6 +353,36 @@ function applyToBox(box: HTMLElement, id: string): void {
   }
 }
 
+/**
+ * Finds the artwork container inside a playlist link/card. The first <img>'s
+ * parent is often just one collage CELL (sidebar 40px thumbs render a 2x2
+ * grid) — swapping only that cell leaves the rest of the artwork original.
+ * So climb to the collage grid's container (or the fixed-size/aspect box).
+ */
+function findCoverBox(a: HTMLElement): HTMLElement | null {
+  const aspect = a.querySelector("div.aspect-square") as HTMLElement | null;
+  const img = a.querySelector("img");
+  if (!img) return aspect;
+  let node: HTMLElement | null = img.parentElement;
+  while (node && node !== a) {
+    const cls = typeof node.className === "string" ? node.className : "";
+    if (cls.includes("grid-cols-2") && node.parentElement) {
+      return node.parentElement as HTMLElement;
+    }
+    if (
+      cls.includes("overflow-hidden") &&
+      (cls.includes("h-[40px]") ||
+        cls.includes("w-[40px]") ||
+        cls.includes("h-[140px]") ||
+        cls.includes("w-[140px]"))
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return aspect ?? img.parentElement;
+}
+
 function playlistIdFromHref(href: string | null): string | null {
   if (!href) return null;
   const idx = href.indexOf("playlist?id=");
@@ -501,7 +531,7 @@ export function applyCustomPlaylistCovers(): void {
     if (!id) continue;
     const text = (a.textContent ?? "").trim();
     if (excluded(id, text)) continue;
-    const box = (a.querySelector("div.aspect-square") ?? a.querySelector("img")?.parentElement) as HTMLElement | null;
+    const box = findCoverBox(a);
     if (!box) continue;
     applyToBox(box, id);
     const routeNow = `${location.hash}${location.search}`;
