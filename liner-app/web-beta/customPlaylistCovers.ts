@@ -145,6 +145,17 @@ export async function syncCustomCoversFromServer(): Promise<void> {
     } | null;
     const covers = data?.covers;
     if (!covers || typeof covers !== "object") return;
+    // Migrate covers picked before server sync existed: anything local the
+    // server does not know yet gets uploaded once, so it follows the account.
+    try {
+      const db = await openDb();
+      const locals = await reqPromise(
+        db.transaction(STORE, "readonly").objectStore(STORE).getAll() as IDBRequest<CoverRecord[]>,
+      );
+      for (const row of locals) {
+        if (row.blob && !covers[row.id]) pushCoverToServer(row.id, row.blob);
+      }
+    } catch { /* local migration is best-effort */ }
     let changed = false;
     for (const [id, entry] of Object.entries(covers)) {
       const dataUrl = entry?.dataUrl;
