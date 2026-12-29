@@ -226,7 +226,9 @@ function applyToBox(box: HTMLElement, id: string): void {
   const imgs = Array.from(box.querySelectorAll("img:not([data-liner-custom-overlay])")) as HTMLImageElement[];
   const overlay = box.querySelector("img[data-liner-custom-overlay]") as HTMLImageElement | null;
   const collage = imgs.length > 1;
-  if (!collage && imgs[0]) applyToImage(imgs[0], id);
+  // Fully replace: with a custom cover every cell image gets it (and the grid
+  // is hidden below); without one every cell restores its original artwork.
+  for (const img of imgs) applyToImage(img, id);
   // Hide the multi-image collage grid itself when a custom cover exists:
   // React re-renders can wipe an appended overlay node, but hiding the grid
   // on every pass makes the custom cover stick fully inside the playlist.
@@ -341,6 +343,15 @@ function ensureHeroOverlay(box: HTMLElement, id: string): void {
   box.appendChild(overlay);
 }
 
+function insideSidebar(el: HTMLElement): boolean {
+  let node: HTMLElement | null = el;
+  while (node) {
+    if (node.tagName === "ASIDE" || node.tagName === "NAV") return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
 function removeStaleControls(): void {
   for (const ov of doc.querySelectorAll("[data-liner-cover-overlay-key]")) {
     const key = ov.getAttribute("data-liner-cover-overlay-key") ?? "";
@@ -354,7 +365,12 @@ function removeStaleControls(): void {
     const key = ctl.getAttribute("data-liner-cover-key") ?? "";
     const id = key.replace(/^lf-cover-ctl-/, "");
     const parent = ctl.parentElement;
-    if (!parent || !parent.isConnected || (urlCache.has(id) ? ctl.children.length !== 2 : ctl.children.length !== 1)) {
+    if (
+      !parent ||
+      !parent.isConnected ||
+      insideSidebar(parent) ||
+      (urlCache.has(id) ? ctl.children.length !== 2 : ctl.children.length !== 1)
+    ) {
       ctl.remove();
     }
   }
@@ -365,6 +381,7 @@ export function applyCustomPlaylistCovers(): void {
   // 1) Library grid cards (link to /library/playlist?id=<id>)
   for (const link of doc.querySelectorAll('a[href*="playlist?id="]')) {
     const a = link as HTMLAnchorElement;
+    if (insideSidebar(a)) continue;
     const id = playlistIdFromHref(a.getAttribute("href"));
     if (!id) continue;
     const text = (a.textContent ?? "").trim();
@@ -372,7 +389,12 @@ export function applyCustomPlaylistCovers(): void {
     const box = (a.querySelector("div.aspect-square") ?? a.querySelector("img")?.parentElement) as HTMLElement | null;
     if (!box) continue;
     applyToBox(box, id);
-    if (a.closest(".group") || box.classList.contains("aspect-square")) ensureControls(box, id);
+    const routeNow = `${location.hash}${location.search}`;
+    const inLibraryGrid =
+      routeNow.includes("/library") && !routeNow.includes("/library/playlist");
+    if (inLibraryGrid && (a.closest(".group") || box.classList.contains("aspect-square"))) {
+      ensureControls(box, id);
+    }
   }
 
   // 2) Playlist page hero (hash or search route) — the 0.2.20 beta renders a
