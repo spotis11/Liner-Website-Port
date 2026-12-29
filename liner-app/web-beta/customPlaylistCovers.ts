@@ -158,6 +158,10 @@ const COVER_CSS = `
 .lf-cover-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;cursor:pointer;backdrop-filter:blur(4px);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .lf-cover-btn:hover{background:rgba(0,0,0,.9)}
 .lf-cover-btn svg{width:14px;height:14px}
+.lf-cover-hero{position:relative}
+.lf-cover-overlay{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:inherit;background:rgba(0,0,0,.45);opacity:0;transition:opacity .15s;color:#fff;font:500 12px/1 Montserrat,Inter,system-ui,sans-serif}
+.lf-cover-hero:hover .lf-cover-overlay,.lf-cover-overlay:focus-within{opacity:1}
+.lf-cover-overlay .lf-cover-btn{width:auto;height:32px;padding:0 10px;gap:6px;font:500 12px/1 Montserrat,Inter,system-ui,sans-serif}
 `;
 
 function icon(paths: string): SVGSVGElement {
@@ -289,7 +293,58 @@ function ensureControls(box: HTMLElement, id: string, always = false): void {
   box.appendChild(ctl);
 }
 
+/** Hover overlay on the playlist hero artwork: change/remove cover. */
+function ensureHeroOverlay(box: HTMLElement, id: string): void {
+  box.classList.add("lf-cover-hero");
+  const key = `lf-cover-overlay-${id}`;
+  if (box.querySelector(`[data-liner-cover-overlay-key="${key}"]`)) return;
+  // drop any stale overlay for a different playlist in this box
+  for (const stale of box.querySelectorAll("[data-liner-cover-overlay-key]")) stale.remove();
+
+  const overlay = doc.createElement("div");
+  overlay.className = "lf-cover-overlay";
+  overlay.setAttribute("data-liner-cover-overlay-key", key);
+  const pick = doc.createElement("button");
+  pick.type = "button";
+  pick.className = "lf-cover-btn";
+  pick.title = "Change playlist cover";
+  pick.setAttribute("aria-label", "Change playlist cover");
+  pick.appendChild(icon(ICON_CAMERA));
+  const label = doc.createElement("span");
+  label.textContent = "Change cover";
+  pick.appendChild(label);
+  pick.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openPicker(id);
+  });
+  overlay.appendChild(pick);
+  if (urlCache.has(id)) {
+    const clear = doc.createElement("button");
+    clear.type = "button";
+    clear.className = "lf-cover-btn";
+    clear.title = "Remove custom cover";
+    clear.setAttribute("aria-label", "Remove custom cover");
+    clear.textContent = "✕";
+    clear.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void removeCustomCover(id);
+    });
+    overlay.appendChild(clear);
+  }
+  box.appendChild(overlay);
+}
+
 function removeStaleControls(): void {
+  for (const ov of doc.querySelectorAll("[data-liner-cover-overlay-key]")) {
+    const key = ov.getAttribute("data-liner-cover-overlay-key") ?? "";
+    const id = key.replace(/^lf-cover-overlay-/, "");
+    const parent = ov.parentElement;
+    if (!parent || !parent.isConnected || (urlCache.has(id) ? ov.children.length !== 2 : ov.children.length !== 1)) {
+      ov.remove();
+    }
+  }
   for (const ctl of doc.querySelectorAll(".lf-cover-ctl")) {
     const key = ctl.getAttribute("data-liner-cover-key") ?? "";
     const id = key.replace(/^lf-cover-ctl-/, "");
@@ -348,7 +403,7 @@ export function applyCustomPlaylistCovers(): void {
     }
     if (heroBox) {
       applyToBox(heroBox, pageId);
-      ensureControls(heroBox, pageId, true);
+      ensureHeroOverlay(heroBox, pageId);
     }
   }
 
