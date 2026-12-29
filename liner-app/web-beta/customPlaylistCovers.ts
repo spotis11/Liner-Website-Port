@@ -2,11 +2,15 @@
  * Custom playlist covers for the 0.2.20 beta web shell.
  *
  * Restores the classic fan UI's custom playlist pictures (except Liked Songs).
- * The Liner backend has no cover-upload endpoint, so covers live in IndexedDB
- * `liner_custom_covers_v1` / store `covers`, keyed by playlist id — the SAME
- * database and schema as the older classic UI, so previously picked covers
- * carry over. Images are center-cropped to 600x600 JPEG; animated GIFs keep
- * their bytes untouched so they still animate.
+ * Covers live in IndexedDB `liner_custom_covers_v1` / store `covers`, keyed by
+ * playlist id — the SAME database and schema as the older classic UI, so
+ * previously picked covers carry over. Images are center-cropped to 600x600
+ * JPEG; animated GIFs keep their bytes untouched so they still animate.
+ *
+ * Covers also sync to the server (/v1/playlist-covers, per account) so a
+ * cover picked in one browser appears when the same account signs in
+ * anywhere else. IndexedDB stays the instant/offline cache; the server copy
+ * (newer updatedAt wins) backfills fresh browsers.
  */
 
 const DB_NAME = "liner_custom_covers_v1";
@@ -19,6 +23,7 @@ interface CoverRecord { id: string; blob: Blob; updatedAt: number }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 const urlCache = new Map<string, string>(); // playlist id -> object URL
+const urlUpdatedAt = new Map<string, number>(); // playlist id -> record updatedAt behind the URL
 
 function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
@@ -54,28 +59,117 @@ export async function loadCustomCovers(): Promise<Map<string, string>> {
   try {
     const db = await openDb();
     const rows = await reqPromise(db.transaction(STORE, "readonly").objectStore(STORE).getAll() as IDBRequest<CoverRecord[]>);
-    for (const [id, url] of urlCache) {
+    for (const [id, url] of [...urlCache]) {
       if (!rows.some((r) => r.id === id)) {
         URL.revokeObjectURL(url);
         urlCache.delete(id);
+        urlUpdatedAt.delete(id);
       }
     }
     for (const row of rows) {
       if (!row.blob) continue;
-      const existing = urlCache.get(row.id);
-      if (!existing) urlCache.set(row.id, URL.createObjectURL(row.blob));
+      // Rebuild the object URL when the stored blob changed underneath us
+      // (server sync import) — keeping the stale URL would show the old cover.
+      if (urlCache.has(row.id) && urlUpdatedAt.get(row.id) === row.updatedAt) continue;
+      const prev = urlCache.get(row.id);
+      if (prev) URL.revokeObjectURL(prev);
+      urlCache.set(row.id, URL.createObjectURL(row.blob));
+      urlUpdatedAt.set(row.id, row.updatedAt);
     }
   } catch { /* private mode / no IDB */ }
   return urlCache;
 }
 
-export async function setCustomCover(id: string, blob: Blob): Promise<void> {
+async function getCoverRecord(id: string): Promise<CoverRecord | null> {
   const db = await openDb();
-  await reqPromise(db.transaction(STORE, "readwrite").objectStore(STORE).put({ id, blob, updatedAt: Date.now() }));
+  const row = await reqPromise(db.transaction(STORE, "readonly").objectStore(STORE).get(id) as IDBRequest<CoverRecord | undefined>);
+  return row ?? null;
+}
+
+async function putCoverRecord(id: string, blob: Blob, updatedAt: number): Promise<void> {
+  const db = await openDb();
+  await reqPromise(db.transaction(STORE, "readwrite").objectStore(STORE).put({ id, blob, updatedAt }));
   const prev = urlCache.get(id);
   if (prev) URL.revokeObjectURL(prev);
   urlCache.set(id, URL.createObjectURL(blob));
+  urlUpdatedAt.set(id, updatedAt);
+}
+
+// --- server sync (/v1/playlist-covers) --------------------------------------
+
+const SESSION_KEY = "liner_auth_session";
+
+function sessionToken(): string | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { accessToken?: unknown };
+    return typeof parsed?.accessToken === "string" && parsed.accessToken
+      ? parsed.accessToken
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function pushCoverToServer(id: string, blob: Blob): void {
+  const token = sessionToken();
+  if (!token || typeof fetch === "undefined") return;
+  void fetch(`/v1/playlist-covers/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}`, "content-type": blob.type || "image/jpeg" },
+    body: blob,
+  }).catch(() => undefined);
+}
+
+function pushCoverRemoval(id: string): void {
+  const token = sessionToken();
+  if (!token || typeof fetch === "undefined") return;
+  void fetch(`/v1/playlist-covers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
+  }).catch(() => undefined);
+}
+
+/** Pull this account's server covers into IndexedDB (newer server copy wins). */
+export async function syncCustomCoversFromServer(): Promise<void> {
+  const token = sessionToken();
+  if (!token || typeof fetch === "undefined") return;
+  try {
+    const res = await fetch("/v1/playlist-covers", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return;
+    const data = (await res.json().catch(() => null)) as {
+      covers?: Record<string, { dataUrl?: unknown; updatedAt?: unknown }>;
+    } | null;
+    const covers = data?.covers;
+    if (!covers || typeof covers !== "object") return;
+    let changed = false;
+    for (const [id, entry] of Object.entries(covers)) {
+      const dataUrl = entry?.dataUrl;
+      const serverUpdatedAt = Number(entry?.updatedAt) || 0;
+      if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) continue;
+      let localUpdatedAt = 0;
+      try {
+        const local = await getCoverRecord(id);
+        localUpdatedAt = local?.updatedAt ?? 0;
+      } catch { /* treat as missing */ }
+      if (localUpdatedAt >= serverUpdatedAt && serverUpdatedAt > 0) continue;
+      try {
+        const blob = await (await fetch(dataUrl)).blob();
+        await putCoverRecord(id, blob, serverUpdatedAt || Date.now());
+        changed = true;
+      } catch { /* keep whatever is local */ }
+    }
+    if (changed) notify();
+  } catch { /* offline / signed out — local covers still apply */ }
+}
+
+export async function setCustomCover(id: string, blob: Blob): Promise<void> {
+  await putCoverRecord(id, blob, Date.now());
   notify();
+  pushCoverToServer(id, blob);
 }
 
 export async function removeCustomCover(id: string): Promise<void> {
@@ -84,7 +178,9 @@ export async function removeCustomCover(id: string): Promise<void> {
   const prev = urlCache.get(id);
   if (prev) URL.revokeObjectURL(prev);
   urlCache.delete(id);
+  urlUpdatedAt.delete(id);
   notify();
+  pushCoverRemoval(id);
 }
 
 /** Detects animated GIFs by header + Graphic Control Extension count. */
@@ -361,6 +457,12 @@ function removeStaleControls(): void {
       ov.remove();
     }
   }
+  // Change-cover controls exist only on the Library grid page: prune them
+  // everywhere else (sidebar rail, playlist page — stale nodes survive SPA
+  // navigation otherwise).
+  const here = `${location.hash}${location.search}`;
+  const inLibraryGridHere =
+    here.includes("/library") && !here.includes("/library/playlist");
   for (const ctl of doc.querySelectorAll(".lf-cover-ctl")) {
     const key = ctl.getAttribute("data-liner-cover-key") ?? "";
     const id = key.replace(/^lf-cover-ctl-/, "");
@@ -369,6 +471,7 @@ function removeStaleControls(): void {
       !parent ||
       !parent.isConnected ||
       insideSidebar(parent) ||
+      !inLibraryGridHere ||
       (urlCache.has(id) ? ctl.children.length !== 2 : ctl.children.length !== 1)
     ) {
       ctl.remove();
@@ -378,10 +481,11 @@ function removeStaleControls(): void {
 
 /** Runs one DOM pass; cheap enough for MutationObserver + interval. */
 export function applyCustomPlaylistCovers(): void {
-  // 1) Library grid cards (link to /library/playlist?id=<id>)
+  // 1) Playlist cards everywhere (Library grid, sidebar rail, search):
+  //    the custom cover DISPLAYS in all of them, but change-cover controls
+  //    appear only on the Library page itself — never in the sidebar.
   for (const link of doc.querySelectorAll('a[href*="playlist?id="]')) {
     const a = link as HTMLAnchorElement;
-    if (insideSidebar(a)) continue;
     const id = playlistIdFromHref(a.getAttribute("href"));
     if (!id) continue;
     const text = (a.textContent ?? "").trim();
@@ -392,7 +496,11 @@ export function applyCustomPlaylistCovers(): void {
     const routeNow = `${location.hash}${location.search}`;
     const inLibraryGrid =
       routeNow.includes("/library") && !routeNow.includes("/library/playlist");
-    if (inLibraryGrid && (a.closest(".group") || box.classList.contains("aspect-square"))) {
+    if (
+      inLibraryGrid &&
+      !insideSidebar(a) &&
+      (a.closest(".group") || box.classList.contains("aspect-square"))
+    ) {
       ensureControls(box, id);
     }
   }
@@ -403,10 +511,41 @@ export function applyCustomPlaylistCovers(): void {
   const pageId = playlistIdFromHref(route);
   if (pageId && !excluded(pageId, "")) {
     let heroBox: HTMLElement | null = null;
-    for (const grid of doc.querySelectorAll("div.grid.grid-cols-2")) {
-      if ((grid.className || "").includes("gap-[1.5px]") && grid.querySelector("img")) {
-        heroBox = grid.parentElement ?? (grid as HTMLElement);
+    // Preferred: the playlist hero artwork box (fixed 140px square in the
+    // hero component). Picking the FIRST gap-[1.5px] collage in the document
+    // instead can land on an unrelated card and leave the real hero untouched.
+    for (const el of doc.querySelectorAll("div")) {
+      const cls = el.className || "";
+      if (cls.includes("h-[140px]") && cls.includes("w-[140px]") && el.querySelector("img")) {
+        heroBox = el as HTMLElement;
         break;
+      }
+    }
+    if (!heroBox) {
+      // Next: the LARGEST collage-style grid (>= 100px, outside the sidebar).
+      let bestArea = 0;
+      for (const grid of doc.querySelectorAll("div.grid.grid-cols-2")) {
+        if (!(grid.className || "").includes("gap-[1.5px]") || !grid.querySelector("img")) continue;
+        if (insideSidebar(grid as HTMLElement)) continue;
+        const rect = typeof grid.getBoundingClientRect === "function" ? grid.getBoundingClientRect() : null;
+        const area = rect ? rect.width * rect.height : 0;
+        if (rect && rect.width >= 100 && area > bestArea) {
+          bestArea = area;
+          heroBox = grid.parentElement ?? (grid as HTMLElement);
+        }
+      }
+    }
+    if (!heroBox) {
+      // Last grid resort: first collage grid outside the sidebar.
+      for (const grid of doc.querySelectorAll("div.grid.grid-cols-2")) {
+        if (
+          (grid.className || "").includes("gap-[1.5px]") &&
+          grid.querySelector("img") &&
+          !insideSidebar(grid as HTMLElement)
+        ) {
+          heroBox = grid.parentElement ?? (grid as HTMLElement);
+          break;
+        }
       }
     }
     if (!heroBox) {
@@ -431,8 +570,9 @@ export function applyCustomPlaylistCovers(): void {
     }
   }
 
-  // NOTE: sidebar thumbnails are intentionally NOT restyled — custom covers
-  // apply only to library cards and the playlist page hero.
+  // NOTE: sidebar thumbnails DISPLAY the custom cover (section 1 above) but
+  // never get change-cover controls — those live on the Library grid and the
+  // playlist hero only.
 
   removeStaleControls();
 }
@@ -443,6 +583,16 @@ export function installCustomPlaylistCovers(): void {
   style.textContent = COVER_CSS;
   doc.head.appendChild(style);
   void loadCustomCovers().then(applyCustomPlaylistCovers);
+  // Backfill covers picked on other browsers/devices, then re-pull whenever
+  // the session changes (sign-in in this browser starts with an empty IDB).
+  void syncCustomCoversFromServer().then(() => {
+    void loadCustomCovers().then(applyCustomPlaylistCovers);
+  });
+  window.addEventListener("auth:changed", () => {
+    void syncCustomCoversFromServer().then(() => {
+      void loadCustomCovers().then(applyCustomPlaylistCovers);
+    });
+  });
   window.addEventListener(CHANGE_EVENT, () => {
     void loadCustomCovers().then(applyCustomPlaylistCovers);
   });
