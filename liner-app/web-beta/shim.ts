@@ -2180,6 +2180,66 @@ function installBanWall(): void {
 }
 
 // ---------------------------------------------------------------------------
+// auth identity watcher: Home must remount after switch/add/sign-in
+// ---------------------------------------------------------------------------
+//
+// The shim's own sign-ins (guest/Discord/Google) reload the page, but a
+// renderer-driven email/password login only updates the SPA auth store and
+// navigates to Home — whose data was fetched for the previous (or signed-out)
+// identity and stays stale until the user manually bounces via another page.
+// Watch the persisted session identity; when it actually changes to a
+// signed-in user while the app sits on Home, bounce Home -> Library -> Home
+// so Home remounts and refetches under the new identity (the same trick users
+// were doing by hand, automated). Route-guarded: never hijacks navigation
+// away from Home, never fires on sign-out or same-identity token refreshes.
+
+function currentSessionUserId(): string | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const session = JSON.parse(raw) as { user?: { id?: unknown } } | null;
+    return typeof session?.user?.id === "string" && session.user.id ? session.user.id : null;
+  } catch {
+    return null;
+  }
+}
+
+function installAuthHomeRefresh(): void {
+  try {
+    let lastIdentity = currentSessionUserId();
+    let bounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const bounceHomeRoute = (): void => {
+      bounceTimer = null;
+      const h = window.location.hash;
+      if (h !== "" && h !== "#" && h !== "#/" && h !== "#/home") return;
+      const back = h === "#/home" ? "#/home" : "#/";
+      window.location.hash = "#/library";
+      setTimeout(() => {
+        window.location.hash = back;
+      }, 400);
+    };
+
+    const check = (): void => {
+      const cur = currentSessionUserId();
+      if (cur === lastIdentity) return;
+      lastIdentity = cur;
+      if (!cur) return; // signed out — the login screen owns the UI now
+      if (bounceTimer) clearTimeout(bounceTimer);
+      bounceTimer = setTimeout(bounceHomeRoute, 800);
+    };
+
+    window.addEventListener("auth:changed", check);
+    window.addEventListener("storage", (event) => {
+      if (event.key === SESSION_KEY) check();
+    });
+    setInterval(check, 700);
+  } catch {
+    /* watcher is best-effort — never block boot */
+  }
+}
+
+// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 
@@ -2210,6 +2270,7 @@ if (typeof window !== "undefined") {
   console.info(`[liner-web@${BOOT_EPOCH}] boot build=${document.querySelector('script[src*=shim]')?.getAttribute("src") ?? "?"}`);
   installWebFetchProxy();
   installSignOutGuard();
+  installAuthHomeRefresh();
   installMediaProxy();
   installXhrProxy();
   installWorkerProxy();
