@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { maintenanceGate } from "@/lib/maintenance";
 import { verifyAccessToken } from "@/lib/websiteAuth";
-import { db } from "@/lib/db";
+import { db, ensureDbReady, scheduleDbMirror } from "@/lib/db";
 import { collectLyricsCandidates, type LyricsHint } from "@/lib/lyricsProviders";
 import {
   applyUpstreamProfilePatch,
@@ -184,6 +184,157 @@ function anonymousHeaders(req: NextRequest): Headers {
 async function bufferBody(req: NextRequest): Promise<ArrayBuffer | null> {
   if (["GET", "HEAD"].includes(req.method)) return null;
   return req.arrayBuffer().catch(() => null);
+}
+
+/**
+ * Custom playlist covers — server-side store so a cover picked in one browser
+ * shows up when the same account signs in anywhere else. The fan layer
+ * (liner-app/web-beta/customPlaylistCovers.ts) keeps a local IndexedDB copy
+ * for instant/offline display and syncs through these routes:
+ *   GET    /v1/playlist-covers           -> { covers: { [playlistId]: { dataUrl, updatedAt } } }
+ *   PUT    /v1/playlist-covers/<id>      raw image bytes (already square-cropped client-side)
+ *   DELETE /v1/playlist-covers/<id>
+ * Covers are namespaced by owner (website account id or upstream user id —
+ * validated the same way as upstreamProfilePATCH, never from client claims),
+ * so one account's cover can never surface under another account.
+ */
+const COVER_MAX_BYTES = 3 * 1024 * 1024;
+let coverTableReady: Promise<void> | null = null;
+
+function ensureCoverTable(): Promise<void> {
+  if (!coverTableReady) {
+    coverTableReady = (async () => {
+      await ensureDbReady();
+      await db.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "PlaylistCover" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "ownerKey" TEXT NOT NULL,
+          "playlistId" TEXT NOT NULL,
+          "dataUrl" TEXT NOT NULL,
+          "contentType" TEXT NOT NULL DEFAULT 'image/jpeg',
+          "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`,
+      );
+      await db.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "PlaylistCover_ownerKey_playlistId_key" ON "PlaylistCover"("ownerKey", "playlistId")`,
+      );
+    })().catch(() => undefined);
+  }
+  return coverTableReady;
+}
+
+async function resolveCoverOwner(
+  req: NextRequest,
+  bearer: string | null,
+): Promise<string | null> {
+  const identity = await verifyAccessToken(bearer).catch(() => null);
+  if (identity) return `account:${identity.accountId}`;
+  if (!bearer) return null;
+  try {
+    const hopHeaders = upstreamHeaders(req);
+    const signature = signUpstreamRequest("GET", "/v1/me");
+    hopHeaders.set("x-liner-signature", signature["x-liner-signature"]);
+    hopHeaders.set("x-liner-timestamp", signature["x-liner-timestamp"]);
+    hopHeaders.set("x-liner-nonce", signature["x-liner-nonce"]);
+    const res = await fetch(`${UPSTREAM}/v1/me`, {
+      method: "GET",
+      headers: hopHeaders,
+      redirect: "manual",
+    });
+    if (!res.ok) return null;
+    const parsed = JSON.parse(new TextDecoder().decode(await res.arrayBuffer())) as Record<
+      string,
+      unknown
+    >;
+    const user = (parsed?.user ?? parsed) as Record<string, unknown> | null;
+    const id = user && typeof user.id === "string" ? user.id : null;
+    return id ? `upstream:${id}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function playlistCovers(
+  req: NextRequest,
+  route: string,
+  bearer: string | null,
+  bodyBytes: ArrayBuffer | null,
+): Promise<Response> {
+  const ownerKey = await resolveCoverOwner(req, bearer);
+  if (!ownerKey) {
+    return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+  }
+  await ensureCoverTable();
+  const rawId = route.split("/")[1] ?? "";
+  let playlistId = "";
+  try {
+    playlistId = decodeURIComponent(rawId);
+  } catch {
+    playlistId = rawId;
+  }
+  try {
+    if (req.method === "GET" && !playlistId) {
+      const rows = await db.$queryRawUnsafe<{
+        playlistId: string;
+        dataUrl: string;
+        updatedAt: Date | string;
+      }>(
+        `SELECT "playlistId", "dataUrl", "updatedAt" FROM "PlaylistCover" WHERE "ownerKey" = ?`,
+        ownerKey,
+      );
+      const covers: Record<string, { dataUrl: string; updatedAt: number }> = {};
+      for (const row of rows) {
+        covers[row.playlistId] = {
+          dataUrl: row.dataUrl,
+          updatedAt:
+            row.updatedAt instanceof Date
+              ? row.updatedAt.getTime()
+              : Date.parse(String(row.updatedAt)) || 0,
+        };
+      }
+      return NextResponse.json({ covers });
+    }
+    if (req.method === "PUT" && playlistId) {
+      if (!bodyBytes || bodyBytes.byteLength === 0) {
+        return NextResponse.json({ error: "Empty cover." }, { status: 400 });
+      }
+      if (bodyBytes.byteLength > COVER_MAX_BYTES) {
+        return NextResponse.json({ error: "Cover too large." }, { status: 413 });
+      }
+      let contentType = (req.headers.get("content-type") ?? "image/jpeg")
+        .split(";")[0]
+        .trim();
+      if (!contentType.startsWith("image/")) contentType = "image/jpeg";
+      const dataUrl = `data:${contentType};base64,${Buffer.from(new Uint8Array(bodyBytes)).toString("base64")}`;
+      await db.$executeRawUnsafe(
+        `INSERT INTO "PlaylistCover" ("id", "ownerKey", "playlistId", "dataUrl", "contentType", "updatedAt")
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT("ownerKey", "playlistId") DO UPDATE SET
+           "dataUrl" = excluded."dataUrl",
+           "contentType" = excluded."contentType",
+           "updatedAt" = CURRENT_TIMESTAMP`,
+        `${ownerKey}:${playlistId}`,
+        ownerKey,
+        playlistId,
+        dataUrl,
+        contentType,
+      );
+      scheduleDbMirror();
+      return NextResponse.json({ ok: true, playlistId });
+    }
+    if (req.method === "DELETE" && playlistId) {
+      await db.$executeRawUnsafe(
+        `DELETE FROM "PlaylistCover" WHERE "ownerKey" = ? AND "playlistId" = ?`,
+        ownerKey,
+        playlistId,
+      );
+      scheduleDbMirror();
+      return NextResponse.json({ ok: true });
+    }
+    return NextResponse.json({ error: "Method not allowed." }, { status: 405 });
+  } catch {
+    return NextResponse.json({ error: "Cover store failed." }, { status: 500 });
+  }
 }
 
 /**
@@ -1653,6 +1804,14 @@ async function handle(
 
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
   const bodyBytes = await bufferBody(req);
+
+  // Custom playlist covers (fan layer): server-synced per account so picked
+  // covers follow the user across browsers. Handled before both mode
+  // dispatches — website sessions and upstream sessions share this store,
+  // namespaced by the validated owner key inside playlistCovers().
+  if (route === "playlist-covers" || route.startsWith("playlist-covers/")) {
+    return playlistCovers(req, route, bearer, bodyBytes);
+  }
 
   // Website-session refresh/logout are recognized even without an at_ Bearer
   // (old bundles hardcode the /v1/auth endpoints — the rt_ in the body is the

@@ -307,6 +307,24 @@ model AccountPlaylistItem {
   @@index([playlistId, position])
 }
 
+// Custom playlist cover picked in the web shell, per account. The upstream
+// API has no cover-upload route, so the web port stores the square-cropped
+// image (data URL) here, keyed by (ownerKey, playlistId) — ownerKey is
+// "account:<website account id>" or "upstream:<upstream user id>", derived
+// server-side from the validated session. Rows have no FKs (playlist ids may
+// belong to either backend), mirroring the raw-SQL DDL in src/lib/db.ts.
+model PlaylistCover {
+  id          String   @id @default(cuid())
+  ownerKey    String
+  playlistId  String
+  dataUrl     String
+  contentType String   @default("image/jpeg")
+  updatedAt   DateTime @updatedAt
+
+  @@unique([ownerKey, playlistId])
+  @@index([ownerKey])
+}
+
 // Local profile overlay for UPSTREAM Liner sessions (api.tryliner.fun JWTs).
 // The upstream API has NO profile-edit route (PATCH /v1/users/me etc. all
 // 404 — verified 2026-11-14), so profile edits made on this website are

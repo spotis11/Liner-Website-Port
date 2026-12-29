@@ -288,6 +288,19 @@ const SCHEMA_DDL: string[] = [
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "TotpAlias_alias_key" ON "TotpAlias"("alias")`,
   `CREATE INDEX IF NOT EXISTS "TotpAlias_subject_idx" ON "TotpAlias"("subject")`,
+  // Custom playlist covers picked in the web shell: one square image per
+  // (owner, playlist), stored as a data URL like oversized avatars. The fan
+  // layer syncs them via /v1/playlist-covers so covers follow the account
+  // across browsers (see src/app/v1/[[...path]]/route.ts).
+  `CREATE TABLE IF NOT EXISTS "PlaylistCover" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "ownerKey" TEXT NOT NULL,
+  "playlistId" TEXT NOT NULL,
+  "dataUrl" TEXT NOT NULL,
+  "contentType" TEXT NOT NULL DEFAULT 'image/jpeg',
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "PlaylistCover_ownerKey_playlistId_key" ON "PlaylistCover"("ownerKey", "playlistId")`,
 ]
 
 // Column additions for pre-existing tables: SQLite has no ADD COLUMN IF NOT
@@ -517,6 +530,8 @@ const MIRROR_TABLES = [
   'totpFactor',
   // alias rows bind email/username to the factor, so they must survive too
   'totpAlias',
+  // custom playlist covers picked in the web shell, per account
+  'playlistCover',
 ] as const
 
 /** FK-safe restore order (children after their parents). */
@@ -541,6 +556,7 @@ const RESTORE_ORDER: readonly string[] = [
   // no foreign keys; restore last so nothing else can fail on it
   'totpFactor',
   'totpAlias',
+  'playlistCover',
 ]
 
 function dbMirrorPath(): string | null {

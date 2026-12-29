@@ -81,6 +81,44 @@ PATCHES = {
             'if("health"===n)return g.NextResponse.json({status:"ok",upstream:!0});',
             'if("health"===n)return g.NextResponse.json({status:"ok",upstream:!0});if("auth/register"===n)return g.NextResponse.json({error:"You can\\u2019t create an account here \\u2014 sign up at https://tryliner.fun",code:"SIGNUP_DISABLED"},{status:403});',
         ),
+        # /v1/playlist-covers: server-side custom-cover store (fan layer sync).
+        # Owner = validated website account (E.verifyAccessToken) or upstream
+        # user proven via the signed GET /v1/me hop (same pattern as eu());
+        # b.db raw SQL creates/uses the PlaylistCover table. Mirrors the TS
+        # playlistCovers() in src/app/v1/[[...path]]/route.ts.
+        (
+            'let i=e.headers.get("authorization")?.replace(/^Bearer\\s+/i,"")??null,l=await eo(e);if("auth/refresh"===n&&!i&&l&&l.byteLength>0)',
+            'let i=e.headers.get("authorization")?.replace(/^Bearer\\s+/i,"")??null,l=await eo(e);'
+            'if("playlist-covers"===n||n.startsWith("playlist-covers/")){'
+            'let cpk=null,cpw=await E.verifyAccessToken(i).catch(()=>null);'
+            'if(cpw)cpk="account:"+cpw.accountId;'
+            'else if(i){try{let h=ei(e),sg=(0,C.signUpstreamRequest)("GET","/v1/me");'
+            'h.set("x-liner-signature",sg["x-liner-signature"]),h.set("x-liner-timestamp",sg["x-liner-timestamp"]),h.set("x-liner-nonce",sg["x-liner-nonce"]);'
+            'let vr=await fetch(`${Y}/v1/me`,{method:"GET",headers:h,redirect:"manual"});'
+            'if(vr.ok){let vu=JSON.parse(new TextDecoder().decode(await vr.arrayBuffer())),uu=vu?.user??vu;uu&&typeof uu.id==="string"&&(cpk="upstream:"+uu.id)}}catch{}}'
+            'if(!cpk)return g.NextResponse.json({error:"Not signed in."},{status:401});'
+            'try{await (0,b.ensureDbReady)().catch(()=>{});'
+            'await b.db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "PlaylistCover" ("id" TEXT NOT NULL PRIMARY KEY,"ownerKey" TEXT NOT NULL,"playlistId" TEXT NOT NULL,"dataUrl" TEXT NOT NULL,"contentType" TEXT NOT NULL DEFAULT \'image/jpeg\',"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`);'
+            'await b.db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "PlaylistCover_ownerKey_playlistId_key" ON "PlaylistCover"("ownerKey","playlistId")`)}catch{}'
+            'let cpid=n.split("/")[1]||"";'
+            'try{try{cpid=decodeURIComponent(cpid)}catch{}'
+            'if("GET"===e.method&&!cpid){let rows=await b.db.$queryRawUnsafe(`SELECT "playlistId","dataUrl","updatedAt" FROM "PlaylistCover" WHERE "ownerKey"=?`,cpk),covers={};'
+            'for(let r of rows)covers[r.playlistId]={dataUrl:r.dataUrl,updatedAt:r.updatedAt instanceof Date?r.updatedAt.getTime():Date.parse(String(r.updatedAt))||0};'
+            'return g.NextResponse.json({covers})}'
+            'if("PUT"===e.method&&cpid){'
+            'if(!l||0===l.byteLength)return g.NextResponse.json({error:"Empty cover."},{status:400});'
+            'if(l.byteLength>3145728)return g.NextResponse.json({error:"Cover too large."},{status:413});'
+            'let ct=(e.headers.get("content-type")||"image/jpeg").split(";")[0].trim();ct.startsWith("image/")||(ct="image/jpeg");'
+            'let du=`data:${ct};base64,${Buffer.from(new Uint8Array(l)).toString("base64")}`;'
+            'await b.db.$executeRawUnsafe(`INSERT INTO "PlaylistCover" ("id","ownerKey","playlistId","dataUrl","contentType","updatedAt") VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT("ownerKey","playlistId") DO UPDATE SET "dataUrl"=excluded."dataUrl","contentType"=excluded."contentType","updatedAt"=CURRENT_TIMESTAMP`,cpk+":"+cpid,cpk,cpid,du,ct);'
+            'try{(0,b.scheduleDbMirror)()}catch{}'
+            'return g.NextResponse.json({ok:!0,playlistId:cpid})}'
+            'if("DELETE"===e.method&&cpid){await b.db.$executeRawUnsafe(`DELETE FROM "PlaylistCover" WHERE "ownerKey"=? AND "playlistId"=?`,cpk,cpid);'
+            'try{(0,b.scheduleDbMirror)()}catch{}'
+            'return g.NextResponse.json({ok:!0})}'
+            'return g.NextResponse.json({error:"Method not allowed."},{status:405})}catch{return g.NextResponse.json({error:"Cover store failed."},{status:500})}}'
+            'if("auth/refresh"===n&&!i&&l&&l.byteLength>0)',
+        ),
     ],
     # /api/yt/v1/search: Google bot-blocks search from datacenter IPs (403 HTML);
     # answer a well-formed empty search result instead of propagating the 403 loop
