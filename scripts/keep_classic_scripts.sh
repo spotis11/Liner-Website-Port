@@ -33,6 +33,8 @@ KEEP=(
   "fan-features-0fc0d51576.js:68d99e9"
   "updater-837824fa07.js:7f444ba"
   "fan-features-eb31509419.js:7f444ba"
+  "updater-7a15035340.js:99901d6"
+  "fan-features-f0e700b736.js:99901d6"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"
