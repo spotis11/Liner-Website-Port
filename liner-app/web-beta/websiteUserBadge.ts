@@ -22,7 +22,7 @@ const OWNER_HANDLE = "jayzeyluna";
 const OWNER_NAME = "jayjoice";
 
 const BADGE_CSS = `
-.lf-website-badge,.lf-owner-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:999px;background:transparent;vertical-align:middle;line-height:1;cursor:help}
+.lf-website-badge,.lf-owner-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;align-self:center;border-radius:999px;background:transparent;vertical-align:middle;line-height:1;cursor:help}
 .lf-website-badge{color:#3b82f6}
 .lf-owner-badge{color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .lf-website-badge svg,.lf-owner-badge svg{width:100%;height:100%;display:block}
@@ -173,14 +173,28 @@ function applyBadges(): void {
     }
   }
 
-  // 2) Settings sidebar footer
+  // 2) Settings sidebar footer — the name lives in a flex-COLUMN, so badges
+  //    must go in an inline-flex wrapper next to the name, not after it
+  //    (inserting afterend inside the column stacks them BELOW the name).
   for (const footer of Array.from(doc.querySelectorAll("div.shrink-0.px-\\[10px\\]"))) {
     const name = footer.querySelector(
       "span.truncate.text-body.leading-\\[16px\\].font-\\[500\\]",
     ) as HTMLElement | null;
     if (!name) continue;
-    const row = name.parentElement;
-    if (!row) continue;
+    const column = name.parentElement;
+    if (!column) continue;
+    let row = column;
+    if (!name.parentElement?.hasAttribute("data-liner-badge-row")) {
+      const wrapper = doc.createElement("span");
+      wrapper.setAttribute("data-liner-badge-row", "");
+      wrapper.style.display = "inline-flex";
+      wrapper.style.alignItems = "center";
+      wrapper.style.gap = "5px";
+      wrapper.style.minWidth = "0";
+      name.insertAdjacentElement("beforebegin", wrapper);
+      wrapper.appendChild(name);
+      row = wrapper;
+    }
     let anchor = name;
     if (upstream) {
       setVerifiedBadge(row, name, 15);
