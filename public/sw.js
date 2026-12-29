@@ -11,7 +11,7 @@
  *  - audio offline support lives in IndexedDB (downloads feature) — this SW
  *    deliberately ignores Range requests so <audio> keeps streaming semantics
  */
-const SHELL_CACHE = "liner-shell-v10";
+const SHELL_CACHE = "liner-shell-v11";
 const COVER_CACHE = "liner-covers-v2";
 const COVER_MAX_ENTRIES = 600;
 
@@ -75,16 +75,9 @@ self.addEventListener("activate", (event) => {
         keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)),
       );
       await self.clients.claim();
-      // Tabs left open across a deploy still hold the previous React tree in
-      // memory; navigate them once so they boot the single current generation
-      // instead of dynamically importing chunks from a different build.
-      const tabs = await self.clients.matchAll({ type: "window" });
-      for (const client of tabs) {
-        try {
-          const u = new URL(client.url);
-          if (u.origin === self.location.origin) await client.navigate(client.url);
-        } catch {}
-      }
+      // Never call client.navigate here: activating a worker on a page reload
+      // would itself trigger an endless refresh loop. Existing tabs pick up the
+      // new shell on their next natural navigation.
     })(),
   );
 });

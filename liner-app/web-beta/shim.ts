@@ -2180,61 +2180,6 @@ function installBanWall(): void {
 }
 
 // ---------------------------------------------------------------------------
-// stale-tab guard
-//
-// A tab left open across a deploy keeps its old index.html / React tree in
-// memory, while dynamic import() fetches the NEW hashed chunks from the
-// server. Mixing two generations loads two React Router instances and crashes
-// with "useNavigate() may be used only in the context of a <Router> component".
-// Compare the booted shim script with the live version.json asset list and
-// reload once (also on chunk-load failures) so the tab rejoins one generation.
-// ---------------------------------------------------------------------------
-
-let staleReloading = false;
-
-function forceStaleReload(reason: string): void {
-  if (staleReloading || typeof location === "undefined") return;
-  try {
-    const last = Number(sessionStorage.getItem("liner_stale_reload") ?? "0");
-    if (Date.now() - last < 60_000) return;
-    sessionStorage.setItem("liner_stale_reload", String(Date.now()));
-  } catch {
-    /* private mode */
-  }
-  staleReloading = true;
-  webLog(`stale shell (${reason}) — reloading to the current build`);
-  try {
-    void caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k.startsWith("liner-")).map((k) => caches.delete(k))),
-    );
-  } catch {
-    /* no cache storage */
-  }
-  location.reload();
-}
-
-function installStaleTabGuard(): void {
-  if (typeof window === "undefined") return;
-  // No periodic version.json polling: a stale edge-cached manifest would
-  // falsely flag the current shim and reload the page on every refresh.
-  // The v10 service worker already busts old shell caches and navigates open
-  // tabs on activation; here we only recover from an actual mixed-generation
-  // chunk load failure (404 dynamic import / useNavigate outside <Router>).
-  window.addEventListener("unhandledrejection", (event) => {
-    const text = String((event.reason as { message?: string } | null)?.message ?? event.reason ?? "");
-    if (/Failed to fetch dynamically imported module|useNavigate\(\) may be used only/i.test(text)) {
-      forceStaleReload("stale chunk import");
-    }
-  });
-  window.addEventListener("error", (event) => {
-    const text = String((event as ErrorEvent).message ?? "");
-    if (/Failed to fetch dynamically imported module|useNavigate\(\) may be used only/i.test(text)) {
-      forceStaleReload("stale chunk error");
-    }
-  });
-}
-
-// ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 
@@ -2268,7 +2213,6 @@ if (typeof window !== "undefined") {
   installMediaProxy();
   installXhrProxy();
   installWorkerProxy();
-  installStaleTabGuard();
   installBridge();
   // warm the local-tracks blob cache so liner-local:// audio/cover URLs
   // resolve synchronously when the renderer mounts its library/player

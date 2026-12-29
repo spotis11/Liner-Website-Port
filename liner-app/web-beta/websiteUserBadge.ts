@@ -1,16 +1,16 @@
 /*
  * Website User + Liner Web Owner badges for the 0.2.20 beta web shell.
  *
- * Website User badge: port of commit ef64b94. Blue circle with a white check,
+ * Website User: port of commit ef64b94 — solid blue circle + white check,
  * tooltipped "Website User", next to the display name for real Liner (upstream)
- * accounts signed in through the website port — platform "web" + a session that
- * is NOT website-minted (at_/rt_ tokens). Website-minted accounts (Discord,
- * guest, local email) and the desktop app never get it.
+ * accounts on the website port (platform "web" + session NOT at_/rt_ minted).
  *
- * Liner Web Owner badge: a white Liner logo mark next to the verified check,
- * tooltipped "Liner Web Owner", on the site owner's profile (@jayzeyluna /
- * JayJoice). Visible to EVERYONE on the website port — including when someone
- * searches the owner's name — and never on the desktop app.
+ * Liner Web Owner: white Liner logo mark next to the verified check, tooltipped
+ * "Liner Web Owner", on the site owner's profile (@jayzeyluna / JayJoice).
+ * Visible to EVERYONE on the website port — including search results and
+ * profile modals — never on the desktop app.
+ *
+ * Strictly ONE badge per target container; no broad text scanning.
  */
 
 const SESSION_KEY = "liner_auth_session";
@@ -19,7 +19,7 @@ const OWNER_LABEL = "Liner Web Owner";
 const BADGE_ATTR = "data-liner-website-badge";
 const OWNER_ATTR = "data-liner-owner-badge";
 const OWNER_HANDLE = "jayzeyluna";
-const OWNER_NAMES = new Set(["jayjoice", `@${OWNER_HANDLE}`]);
+const OWNER_NAME = "jayjoice";
 
 const BADGE_CSS = `
 .lf-website-badge,.lf-owner-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:999px;background:transparent;vertical-align:middle;line-height:1;cursor:help}
@@ -28,9 +28,7 @@ const BADGE_CSS = `
 .lf-website-badge svg,.lf-owner-badge svg{width:100%;height:100%;display:block}
 `;
 
-// Solid blue circle with a white check — the verified mark on artist headers.
 const CHECK_PATH = "m8.4 12.3 2.4 2.4 4.8-5.2";
-// The official Liner logo mark (liner-mark.svg), rendered in white.
 const LINER_MARK_PATH =
   "M4 0C1.79086 0 0 1.79086 0 4V27.2081C0 30.2751 3.30951 32.201 5.97608 30.6859L13.9629 26.1478" +
   "C16.6295 24.6327 19.939 26.5587 19.939 29.6256V31C19.939 33.2091 21.7298 35 23.939 35H41" +
@@ -58,6 +56,11 @@ function isUpstreamWebSession(): boolean {
   } catch {
     return false;
   }
+}
+
+function isOwnerText(text: string): boolean {
+  const t = text.toLowerCase();
+  return t.includes(`@${OWNER_HANDLE}`) || new RegExp(`\\b${OWNER_NAME}\\b`, "i").test(t);
 }
 
 function circleCheckBadge(size: number): HTMLElement {
@@ -117,32 +120,26 @@ function badgeSizeFor(name: HTMLElement, fallback = 18): number {
   return Math.round(Math.max(15, Math.min(24, font * 0.48)));
 }
 
-/** Adds the owner badge right after the verified check (or after the name). */
-function addOwnerBadgeAfter(anchor: HTMLElement, size: number): void {
-  if (anchor.parentElement?.querySelector(`[${OWNER_ATTR}]`)) return;
+/** Keeps at most one owner badge in `container`, after `anchor`. */
+function setOwnerBadge(container: HTMLElement, anchor: HTMLElement, size: number): void {
+  const existing = Array.from(container.querySelectorAll(`[${OWNER_ATTR}]`));
+  if (existing.length) {
+    // drop duplicates, keep the first
+    for (const extra of existing.slice(1)) extra.remove();
+    return;
+  }
   anchor.insertAdjacentElement("afterend", ownerBadge(size));
 }
 
-function isOwnerContext(el: HTMLElement): boolean {
-  // Search a small enclosing container for the owner's handle/name so a
-  // profile row in search results is recognized even from the handle alone.
-  let node: HTMLElement | null = el;
-  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
-    const text = (node.textContent ?? "").toLowerCase();
-    if (text.includes(`@${OWNER_HANDLE}`) || text.split(/\s+/).includes("jayjoice")) {
-      return true;
-    }
+/** Keeps at most one verified badge in `container`, after `name`. */
+function setVerifiedBadge(container: HTMLElement, name: HTMLElement, size: number): boolean {
+  const existing = Array.from(container.querySelectorAll(`[${BADGE_ATTR}]`));
+  if (existing.length) {
+    for (const extra of existing.slice(1)) extra.remove();
+    return false;
   }
-  return false;
-}
-
-function injectIntoRow(row: HTMLElement): void {
-  const name = row.firstElementChild as HTMLElement | null;
-  if (!name || name.hasAttribute(BADGE_ATTR)) return;
-  const size = badgeSizeFor(name, 28);
-  const verified = circleCheckBadge(size);
-  name.insertAdjacentElement("afterend", verified);
-  if (isOwnerContext(row)) addOwnerBadgeAfter(verified, size);
+  name.insertAdjacentElement("afterend", circleCheckBadge(size));
+  return true;
 }
 
 function applyBadges(): void {
@@ -150,59 +147,72 @@ function applyBadges(): void {
   const upstream = isUpstreamWebSession();
   const onWeb = isWebPort();
 
-  // Remove badges that no longer qualify (sign-out, non-upstream session)
-  for (const badge of doc.querySelectorAll(`[${BADGE_ATTR}]`)) {
-    if (!upstream) badge.remove();
+  // Only remove badges when they no longer qualify — never remove-and-reinsert
+  // on every pass (that would feed the MutationObserver loop).
+  if (!upstream) {
+    for (const badge of Array.from(doc.querySelectorAll(`[${BADGE_ATTR}]`))) badge.remove();
   }
-  for (const badge of doc.querySelectorAll(`[${OWNER_ATTR}]`)) {
-    if (!onWeb) badge.remove();
+  if (!onWeb) {
+    for (const badge of Array.from(doc.querySelectorAll(`[${OWNER_ATTR}]`))) badge.remove();
+    return;
   }
 
-  // 1) Settings -> Account tab + own profile card ([data-badge-align])
-  if (upstream) {
-    for (const row of doc.querySelectorAll("[data-badge-align]")) {
-      injectIntoRow(row as HTMLElement);
+  // 1) Settings -> Account tab + own profile card + any profile-card header
+  for (const row of Array.from(doc.querySelectorAll("[data-badge-align]"))) {
+    const r = row as HTMLElement;
+    const name = r.firstElementChild as HTMLElement | null;
+    if (!name) continue;
+    const size = badgeSizeFor(name, 28);
+    let anchor = name;
+    if (upstream) {
+      setVerifiedBadge(r, name, size);
+      anchor = r.querySelector(`[${BADGE_ATTR}]`) as HTMLElement ?? name;
+    }
+    if (isOwnerText(r.parentElement?.textContent ?? r.textContent ?? "")) {
+      setOwnerBadge(r, anchor, size);
     }
   }
 
   // 2) Settings sidebar footer
-  for (const footer of doc.querySelectorAll("div.shrink-0.px-\\[10px\\]")) {
+  for (const footer of Array.from(doc.querySelectorAll("div.shrink-0.px-\\[10px\\]"))) {
     const name = footer.querySelector(
       "span.truncate.text-body.leading-\\[16px\\].font-\\[500\\]",
     ) as HTMLElement | null;
     if (!name) continue;
     const row = name.parentElement;
     if (!row) continue;
-    if (upstream && !row.querySelector(`[${BADGE_ATTR}]`)) {
-      const verified = circleCheckBadge(15);
-      name.insertAdjacentElement("afterend", verified);
+    let anchor = name;
+    if (upstream) {
+      setVerifiedBadge(row, name, 15);
+      anchor = row.querySelector(`[${BADGE_ATTR}]`) as HTMLElement ?? name;
     }
-    const verified = row.querySelector(`[${BADGE_ATTR}]`) as HTMLElement | null;
-    if (onWeb && isOwnerContext(footer) && verified && !row.querySelector(`[${OWNER_ATTR}]`)) {
-      addOwnerBadgeAfter(verified, 15);
+    if (isOwnerText(footer.textContent ?? "")) {
+      setOwnerBadge(row, anchor, 15);
     }
   }
 
-  // 3) Owner profile in search results / profile modal / other users' views.
-  //    Match the exact owner display name or @jayzeyluna handle in small
-  //    leaf-like elements, then place the white Liner mark after the name or
-  //    after the verified badge (when signed in as owner).
-  if (!onWeb) return;
-  const candidates = Array.from(doc.querySelectorAll("span,h1,h2,h3,p,div"));
-  for (const el of candidates) {
-    if (el.querySelector(`[${OWNER_ATTR}]`)) continue;
-    if (el.hasAttribute(OWNER_ATTR) || el.hasAttribute(BADGE_ATTR)) continue;
+  // 3) Profile modal name row: the exact flex row holding the display name
+  //    (span.flex.min-w-0.items-center.gap-1.5) — one row per modal.
+  for (const modalRow of Array.from(doc.querySelectorAll("span.flex.min-w-0.items-center.gap-1\\.5"))) {
+    const r = modalRow as HTMLElement;
+    const name = r.firstElementChild as HTMLElement | null;
+    if (!name || name.hasAttribute(BADGE_ATTR)) continue;
+    if (!isOwnerText(r.textContent ?? "") && !isOwnerText(r.parentElement?.textContent ?? "")) continue;
+    const verified = r.querySelector(`[${BADGE_ATTR}]`) as HTMLElement | null;
+    setOwnerBadge(r, verified ?? name, badgeSizeFor(name, 19));
+  }
+
+  // 4) Search results: the generic result title <h3> (title attr or exact text)
+  for (const h3 of Array.from(doc.querySelectorAll("h3"))) {
+    const el = h3 as HTMLElement;
     const text = (el.textContent ?? "").trim();
-    if (!OWNER_NAMES.has(text.toLowerCase())) continue;
-    if (el.children.length > 2) continue;
-    const parent = el.parentElement;
-    if (!parent) continue;
-    // The owner's name row: verified badge is a sibling (own views), otherwise
-    // insert the white Liner mark directly after the name element.
-    const verified = Array.from(parent.children).find((c) =>
-      c.hasAttribute(BADGE_ATTR),
-    ) as HTMLElement | undefined;
-    addOwnerBadgeAfter(verified ?? el, badgeSizeFor(el, 20));
+    const title = el.getAttribute("title") ?? "";
+    if (text.toLowerCase() !== OWNER_NAME && title.toLowerCase() !== OWNER_NAME) continue;
+    const row = el.parentElement;
+    if (!row) continue;
+    if (!row.querySelector("p")) continue;
+    const verified = row.querySelector(`[${BADGE_ATTR}]`) as HTMLElement | null;
+    setOwnerBadge(row, verified ?? el, badgeSizeFor(el, 18));
   }
 }
 
@@ -216,9 +226,9 @@ export function installWebsiteUserBadge(): void {
   new MutationObserver(() => {
     if (pending) return;
     pending = true;
-    setTimeout(() => { pending = false; applyBadges(); }, 200);
+    setTimeout(() => { pending = false; applyBadges(); }, 250);
   }).observe(document.body, { childList: true, subtree: true });
   window.addEventListener("auth:changed", applyBadges);
   window.addEventListener("storage", applyBadges);
-  setInterval(applyBadges, 1000);
+  setInterval(applyBadges, 1500);
 }
