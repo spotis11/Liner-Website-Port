@@ -1,15 +1,15 @@
 {
  "version": "2.7.1",
- "build": "611a93f96d",
- "generatedAt": "2026-12-29T07:09:40Z",
+ "build": "5364c5b9f3",
+ "generatedAt": "2026-12-29T07:31:27Z",
  "assets": [
   {
    "path": "/liner/assets/player-qI5tw-YYJQoKiS.js",
-   "bytes": 1788407
+   "bytes": 1788729
   },
   {
-   "path": "/liner/assets/ui--QQF38yy.js",
-   "bytes": 1528737
+   "path": "/liner/assets/ui-RoGg-N2w.js",
+   "bytes": 1528786
   },
   {
    "path": "/liner/assets/GlobalTooltip-bevBjveC.js",
@@ -148,6 +148,10 @@
    "bytes": 28908
   },
   {
+   "path": "/liner/fan-features-decae46bb7.js",
+   "bytes": 26742
+  },
+  {
    "path": "/liner/fan-features-d70247f018.js",
    "bytes": 26426
   },
@@ -172,7 +176,7 @@
    "bytes": 21153
   },
   {
-   "path": "/liner/updater-7c791c5e92.js",
+   "path": "/liner/updater-194e1bdfdf.js",
    "bytes": 19829
   },
   {
