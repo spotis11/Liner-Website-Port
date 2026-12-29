@@ -24,6 +24,7 @@ KEEP=(
   "updater-7081c8cdab.js:7225da6"
   "updater-cb15d59141.js:613770b"
   "updater-1fa6e1daf1.js:d5a0f4e"
+  "updater-7c791c5e92.js:dbbb34b"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"
