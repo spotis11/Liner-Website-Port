@@ -227,6 +227,11 @@ function applyToBox(box: HTMLElement, id: string): void {
   const overlay = box.querySelector("img[data-liner-custom-overlay]") as HTMLImageElement | null;
   const collage = imgs.length > 1;
   if (!collage && imgs[0]) applyToImage(imgs[0], id);
+  // Hide the multi-image collage grid itself when a custom cover exists:
+  // React re-renders can wipe an appended overlay node, but hiding the grid
+  // on every pass makes the custom cover stick fully inside the playlist.
+  const grid = box.querySelector("div.grid") as HTMLElement | null;
+  if (grid && collage) grid.style.display = url ? "none" : "";
   if (url && (collage || imgs.length === 0)) {
     // Cover the whole 2x2 collage (or empty placeholder) with one custom image
     const ov = overlay ?? doc.createElement("img");
@@ -357,8 +362,6 @@ function removeStaleControls(): void {
 
 /** Runs one DOM pass; cheap enough for MutationObserver + interval. */
 export function applyCustomPlaylistCovers(): void {
-  const titleById = new Map<string, string>();
-
   // 1) Library grid cards (link to /library/playlist?id=<id>)
   for (const link of doc.querySelectorAll('a[href*="playlist?id="]')) {
     const a = link as HTMLAnchorElement;
@@ -366,7 +369,6 @@ export function applyCustomPlaylistCovers(): void {
     if (!id) continue;
     const text = (a.textContent ?? "").trim();
     if (excluded(id, text)) continue;
-    titleById.set(id, text.split(/\s+/).slice(0, 4).join(" ").toLowerCase());
     const box = (a.querySelector("div.aspect-square") ?? a.querySelector("img")?.parentElement) as HTMLElement | null;
     if (!box) continue;
     applyToBox(box, id);
@@ -407,21 +409,8 @@ export function applyCustomPlaylistCovers(): void {
     }
   }
 
-  // 3) Sidebar / pinned thumbnail images matched by playlist title
-  if (titleById.size > 0) {
-    for (const img of doc.querySelectorAll("img")) {
-      if (img.closest('a[href*="playlist?id="]')) continue;
-      const alt = (img.getAttribute("alt") ?? "").trim().toLowerCase();
-      if (!alt) continue;
-      for (const [id, title] of titleById) {
-        if (title && (alt === title || alt.startsWith(title))) {
-          const rect = img.getBoundingClientRect();
-          if (rect.width <= 80 && rect.width > 0) applyToImage(img, id);
-          break;
-        }
-      }
-    }
-  }
+  // NOTE: sidebar thumbnails are intentionally NOT restyled — custom covers
+  // apply only to library cards and the playlist page hero.
 
   removeStaleControls();
 }
