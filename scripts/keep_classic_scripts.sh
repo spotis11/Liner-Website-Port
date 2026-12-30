@@ -43,6 +43,7 @@ KEEP=(
   "shim-d314467217.js:ef7a0cb"
   "updater-74d12a5f7f.js:ef7a0cb"
   "updater-d12a4898d5.js:ea06019"
+  "updater-34970191d1.js:b36a812"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"

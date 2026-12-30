@@ -1,7 +1,7 @@
 {
  "version": "2.7.1",
- "build": "7536f0cf48",
- "generatedAt": "2026-12-30T05:57:21Z",
+ "build": "3f417e7818",
+ "generatedAt": "2026-12-30T06:06:30Z",
  "assets": [
   {
    "path": "/liner/assets/player-qI5tw-pfEBIgAr.js",
@@ -128,6 +128,10 @@
    "bytes": 36242
   },
   {
+   "path": "/liner/fan-features-af1217a03c.js",
+   "bytes": 33280
+  },
+  {
    "path": "/liner/assets/inter-greek-opsz-italic-mtaF_0H_.woff2",
    "bytes": 33184
   },
@@ -200,7 +204,7 @@
    "bytes": 21153
   },
   {
-   "path": "/liner/updater-34970191d1.js",
+   "path": "/liner/updater-8cd5da151c.js",
    "bytes": 19829
   },
   {
