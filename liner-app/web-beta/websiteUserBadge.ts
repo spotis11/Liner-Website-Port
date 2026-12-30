@@ -10,22 +10,28 @@
  * Visible to EVERYONE on the website port — including search results and
  * profile modals — never on the desktop app.
  *
+ * NexRouter Staff: teal Saturn mark right after the owner badge, tooltipped
+ * "NexRouter Staff", same owner + web-only gating as the owner badge.
+ *
  * Strictly ONE badge per target container; no broad text scanning.
  */
 
 const SESSION_KEY = "liner_auth_session";
 const LABEL = "Website User";
 const OWNER_LABEL = "Liner Web Owner";
+const STAFF_LABEL = "NexRouter Staff";
 const BADGE_ATTR = "data-liner-website-badge";
 const OWNER_ATTR = "data-liner-owner-badge";
+const STAFF_ATTR = "data-liner-staff-badge";
 const OWNER_HANDLE = "jayzeyluna";
 const OWNER_NAME = "jayjoice";
 
 const BADGE_CSS = `
-.lf-website-badge,.lf-owner-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;align-self:center;border-radius:999px;background:transparent;vertical-align:middle;line-height:1;cursor:help}
+.lf-website-badge,.lf-owner-badge,.lf-staff-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;align-self:center;border-radius:999px;background:transparent;vertical-align:middle;line-height:1;cursor:help}
 .lf-website-badge{color:#3b82f6}
 .lf-owner-badge{color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
-.lf-website-badge svg,.lf-owner-badge svg{width:100%;height:100%;display:block}
+.lf-staff-badge{filter:drop-shadow(0 1px 3px rgba(20,184,166,.45))}
+.lf-website-badge svg,.lf-owner-badge svg,.lf-staff-badge svg{width:100%;height:100%;display:block}
 `;
 
 const CHECK_PATH = "m8.4 12.3 2.4 2.4 4.8-5.2";
@@ -115,20 +121,110 @@ function ownerBadge(size: number): HTMLElement {
   return span;
 }
 
+let staffGradientSeq = 0;
+
+/** Teal Saturn with a white ring — the NexRouter Staff mark, drawn to match
+ *  the reference art: gradient planet (deep teal → bright green highlight),
+ *  ring passing behind the planet and sweeping in front at the bottom. */
+function staffBadge(size: number): HTMLElement {
+  const span = document.createElement("span");
+  span.className = "lf-staff-badge";
+  span.setAttribute(STAFF_ATTR, "");
+  span.setAttribute("data-tooltip", STAFF_LABEL);
+  span.setAttribute("aria-label", STAFF_LABEL);
+  span.setAttribute("role", "img");
+  span.title = STAFF_LABEL;
+  span.style.width = `${size}px`;
+  span.style.height = `${size}px`;
+  const ns = "http://www.w3.org/2000/svg";
+  const gradId = `lf-staff-grad-${++staffGradientSeq}`;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+
+  const defs = document.createElementNS(ns, "defs");
+  const grad = document.createElementNS(ns, "linearGradient");
+  grad.setAttribute("id", gradId);
+  grad.setAttribute("x1", "0");
+  grad.setAttribute("y1", "1");
+  grad.setAttribute("x2", "1");
+  grad.setAttribute("y2", "0");
+  for (const [offset, color] of [
+    ["0%", "#0d9488"],
+    ["45%", "#14b8a6"],
+    ["75%", "#2dd4bf"],
+    ["100%", "#bef264"],
+  ] as const) {
+    const stop = document.createElementNS(ns, "stop");
+    stop.setAttribute("offset", offset);
+    stop.setAttribute("stop-color", color);
+    grad.appendChild(stop);
+  }
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  const ringGroup = (front: boolean): SVGGElement => {
+    const g = document.createElementNS(ns, "g");
+    g.setAttribute("transform", "rotate(-18 12 12)");
+    if (front) {
+      const arc = document.createElementNS(ns, "path");
+      arc.setAttribute("d", "M1.5 12 A10.5 3.2 0 0 0 22.5 12");
+      arc.setAttribute("fill", "none");
+      arc.setAttribute("stroke", "#ffffff");
+      arc.setAttribute("stroke-width", "1.7");
+      g.appendChild(arc);
+    } else {
+      const ellipse = document.createElementNS(ns, "ellipse");
+      ellipse.setAttribute("cx", "12");
+      ellipse.setAttribute("cy", "12");
+      ellipse.setAttribute("rx", "10.5");
+      ellipse.setAttribute("ry", "3.2");
+      ellipse.setAttribute("fill", "none");
+      ellipse.setAttribute("stroke", "#ffffff");
+      ellipse.setAttribute("stroke-width", "1.7");
+      g.appendChild(ellipse);
+    }
+    return g;
+  };
+
+  svg.appendChild(ringGroup(false)); // ring behind the planet
+  const planet = document.createElementNS(ns, "circle");
+  planet.setAttribute("cx", "12");
+  planet.setAttribute("cy", "12");
+  planet.setAttribute("r", "6.6");
+  planet.setAttribute("fill", `url(#${gradId})`);
+  svg.appendChild(planet);
+  svg.appendChild(ringGroup(true)); // ring sweeping in front at the bottom
+  span.appendChild(svg);
+  return span;
+}
+
 function badgeSizeFor(name: HTMLElement, fallback = 18): number {
   const font = parseFloat(getComputedStyle(name).fontSize) || fallback;
   return Math.round(Math.max(15, Math.min(24, font * 0.48)));
 }
 
-/** Keeps at most one owner badge in `container`, after `anchor`. */
-function setOwnerBadge(container: HTMLElement, anchor: HTMLElement, size: number): void {
+/** Keeps at most one owner badge in `container`, after `anchor`.
+ *  Returns the badge element so callers can chain the staff badge after it. */
+function setOwnerBadge(container: HTMLElement, anchor: HTMLElement, size: number): HTMLElement {
   const existing = Array.from(container.querySelectorAll(`[${OWNER_ATTR}]`));
   if (existing.length) {
     // drop duplicates, keep the first
     for (const extra of existing.slice(1)) extra.remove();
+    return existing[0] as HTMLElement;
+  }
+  const badge = ownerBadge(size);
+  anchor.insertAdjacentElement("afterend", badge);
+  return badge;
+}
+
+/** Keeps at most one NexRouter Staff (Saturn) badge in `container`, after `anchor`. */
+function setStaffBadge(container: HTMLElement, anchor: HTMLElement, size: number): void {
+  const existing = Array.from(container.querySelectorAll(`[${STAFF_ATTR}]`));
+  if (existing.length) {
+    for (const extra of existing.slice(1)) extra.remove();
     return;
   }
-  anchor.insertAdjacentElement("afterend", ownerBadge(size));
+  anchor.insertAdjacentElement("afterend", staffBadge(size));
 }
 
 /** Keeps at most one verified badge in `container`, after `name`. */
@@ -154,6 +250,7 @@ function applyBadges(): void {
   }
   if (!onWeb) {
     for (const badge of Array.from(doc.querySelectorAll(`[${OWNER_ATTR}]`))) badge.remove();
+    for (const badge of Array.from(doc.querySelectorAll(`[${STAFF_ATTR}]`))) badge.remove();
     return;
   }
 
@@ -169,7 +266,8 @@ function applyBadges(): void {
       anchor = r.querySelector(`[${BADGE_ATTR}]`) as HTMLElement ?? name;
     }
     if (isOwnerText(r.parentElement?.textContent ?? r.textContent ?? "")) {
-      setOwnerBadge(r, anchor, size);
+      const owner = setOwnerBadge(r, anchor, size);
+      setStaffBadge(r, owner, size);
     }
   }
 
@@ -201,7 +299,8 @@ function applyBadges(): void {
       anchor = row.querySelector(`[${BADGE_ATTR}]`) as HTMLElement ?? name;
     }
     if (isOwnerText(footer.textContent ?? "")) {
-      setOwnerBadge(row, anchor, 15);
+      const owner = setOwnerBadge(row, anchor, 15);
+      setStaffBadge(row, owner, 15);
     }
   }
 
@@ -213,7 +312,8 @@ function applyBadges(): void {
     if (!name || name.hasAttribute(BADGE_ATTR)) continue;
     if (!isOwnerText(r.textContent ?? "") && !isOwnerText(r.parentElement?.textContent ?? "")) continue;
     const verified = r.querySelector(`[${BADGE_ATTR}]`) as HTMLElement | null;
-    setOwnerBadge(r, verified ?? name, badgeSizeFor(name, 19));
+    const owner = setOwnerBadge(r, verified ?? name, badgeSizeFor(name, 19));
+    setStaffBadge(r, owner, badgeSizeFor(name, 19));
   }
 
   // 4) Search results: the generic result title <h3> (title attr or exact text)
@@ -226,7 +326,8 @@ function applyBadges(): void {
     if (!row) continue;
     if (!row.querySelector("p")) continue;
     const verified = row.querySelector(`[${BADGE_ATTR}]`) as HTMLElement | null;
-    setOwnerBadge(row, verified ?? el, badgeSizeFor(el, 18));
+    const owner = setOwnerBadge(row, verified ?? el, badgeSizeFor(el, 18));
+    setStaffBadge(row, owner, badgeSizeFor(el, 18));
   }
 }
 
