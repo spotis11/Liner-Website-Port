@@ -105,7 +105,12 @@ export function mappedSlots(
 
 /**
  * Where each subtitle word sweeps. A mapped line uses the sung words' own
- * timing; everything else falls back to the char-share sweep over the line.
+ * timing; everything else falls back to the char-share sweep — over the SUNG
+ * span (first timed word start to last timed word end) when the line has
+ * word timing, not the provider's line duration. Providers often stretch
+ * line.durationMs to the next line, and sweeping over that inflated span
+ * left the translation only partway revealed when the singer stopped.
+ * Line-synced sheets have no timed tokens and keep the whole-line span.
  */
 export function subtitleSlots(
   line: LyricLineModel,
@@ -117,6 +122,16 @@ export function subtitleSlots(
       .map((token) => ({ startMs: token.startMs, durationMs: token.durationMs }));
     const mapped = mappedSlots(words, line.subtitleMap, units);
     if (mapped) return mapped;
+  }
+  const sung = line.tokens.filter(
+    (token) => !token.space && !token.background && token.durationMs > 0,
+  );
+  if (sung.length > 0) {
+    const startMs = Math.min(...sung.map((token) => token.startMs));
+    const endMs = Math.max(
+      ...sung.map((token) => token.startMs + token.durationMs),
+    );
+    if (endMs > startMs) return charShareSlots(words, startMs, endMs - startMs);
   }
   return charShareSlots(words, line.startMs, line.durationMs);
 }

@@ -116,4 +116,28 @@ describe("subtitleSlots", () => {
       charShareSlots(words, 1000, 1500),
     );
   });
+
+  it("sweeps over the sung span, not a line duration stretched by the gap", () => {
+    // provider line duration runs to the next line (4000 ms) but the last
+    // sung word ends at 2500 ms — the translation must finish with the vocal
+    const gapped = line({ durationMs: 4000, endMs: 5000, nextStartMs: 5000 });
+    const words = ["Bonjour", "le", "monde"];
+    const slots = subtitleSlots(gapped, words);
+    const last = slots[slots.length - 1];
+    expect(last.startMs + last.durationMs).toBeCloseTo(2500);
+    expect(slots[0].startMs).toBe(1000);
+  });
+
+  it("keeps the whole-line span on line-synced sheets (untimed tokens)", () => {
+    const untimed = line({
+      tokens: [
+        { text: "Hello", startMs: 1000, durationMs: 0, background: false, space: false },
+        { text: "world", startMs: 1050, durationMs: 0, background: false, space: false },
+      ],
+    });
+    const words = ["Bonjour", "le", "monde"];
+    expect(subtitleSlots(untimed, words)).toEqual(
+      charShareSlots(words, 1000, 1500),
+    );
+  });
 });
