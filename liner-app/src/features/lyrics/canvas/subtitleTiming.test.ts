@@ -95,6 +95,15 @@ describe("mappedSlots", () => {
   });
 });
 
+describe("proportionalWordMap", () => {
+  it("spreads translated words across sung words by relative position", () => {
+    expect(proportionalWordMap(7, 5)).toEqual([0, 0, 1, 2, 2, 3, 4]);
+    expect(proportionalWordMap(3, 3)).toEqual([0, 1, 2]);
+    expect(proportionalWordMap(2, 5)).toEqual([0, 2]);
+    expect(proportionalWordMap(0, 3)).toEqual([]);
+  });
+});
+
 describe("subtitleSlots", () => {
   it("uses the word map when it is valid", () => {
     const withMap = line({ subtitleMap: [0, 1, 2] });
@@ -126,6 +135,25 @@ describe("subtitleSlots", () => {
     const last = slots[slots.length - 1];
     expect(last.startMs + last.durationMs).toBeCloseTo(2500);
     expect(slots[0].startMs).toBe(1000);
+  });
+
+  it("rides uneven sung durations instead of a uniform character rate", () => {
+    // last sung word is held 3x longer than the others; the final translated
+    // word must start with it, not at 18/21 of a uniform character spread
+    const held = line({
+      tokens: [
+        { text: "If", startMs: 1000, durationMs: 200, background: false, space: false },
+        { text: "only", startMs: 1200, durationMs: 300, background: false, space: false },
+        { text: "we", startMs: 1500, durationMs: 200, background: false, space: false },
+        { text: "could", startMs: 1700, durationMs: 200, background: false, space: false },
+        { text: "fly", startMs: 1900, durationMs: 600, background: false, space: false },
+      ],
+    });
+    const words = ["Giá", "như", "chúng", "ta", "có", "thể", "bay"];
+    const slots = subtitleSlots(held, words);
+    const last = slots[slots.length - 1];
+    expect(last.startMs).toBe(1900);
+    expect(last.startMs + last.durationMs).toBe(2500);
   });
 
   it("keeps the whole-line span on line-synced sheets (untimed tokens)", () => {

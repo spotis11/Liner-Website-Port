@@ -104,33 +104,48 @@ export function mappedSlots(
 }
 
 /**
+ * Deterministic stand-in for an LLM word map: translated word i rides sung
+ * word floor(i * sungCount / translatedCount). Without it, the char-share
+ * fallback assumed a uniform character rate across the span — so when the
+ * sung words are uneven (a long held last word, say), the translation lagged
+ * a word behind the vocal and only finished as the original line ended.
+ */
+export function proportionalWordMap(wordCount: number, unitCount: number): number[] {
+  if (wordCount <= 0 || unitCount <= 0) return [];
+  return Array.from({ length: wordCount }, (_, i) =>
+    Math.min(unitCount - 1, Math.floor((i * unitCount) / wordCount)),
+  );
+}
+
+/**
  * Where each subtitle word sweeps. A mapped line uses the sung words' own
- * timing; everything else falls back to the char-share sweep — over the SUNG
- * span (first timed word start to last timed word end) when the line has
- * word timing, not the provider's line duration. Providers often stretch
+ * timing; without a map, timed lines ride a proportional word map over the
+ * sung words (their uneven durations preserved); line-synced sheets (no
+ * timed tokens) fall back to char-share over the sung span when available,
+ * else the provider's whole-line span — providers often stretch
  * line.durationMs to the next line, and sweeping over that inflated span
  * left the translation only partway revealed when the singer stopped.
- * Line-synced sheets have no timed tokens and keep the whole-line span.
  */
 export function subtitleSlots(
   line: LyricLineModel,
   words: string[],
 ): WordSlot[] {
+  const units = line.tokens
+    .filter((token) => !token.space && !token.background && token.durationMs > 0)
+    .map((token) => ({ startMs: token.startMs, durationMs: token.durationMs }));
   if (line.subtitleMap) {
-    const units = line.tokens
-      .filter((token) => !token.space && !token.background)
-      .map((token) => ({ startMs: token.startMs, durationMs: token.durationMs }));
     const mapped = mappedSlots(words, line.subtitleMap, units);
     if (mapped) return mapped;
   }
-  const sung = line.tokens.filter(
-    (token) => !token.space && !token.background && token.durationMs > 0,
-  );
-  if (sung.length > 0) {
-    const startMs = Math.min(...sung.map((token) => token.startMs));
-    const endMs = Math.max(
-      ...sung.map((token) => token.startMs + token.durationMs),
+  if (units.length > 0) {
+    const mapped = mappedSlots(
+      words,
+      proportionalWordMap(words.length, units.length),
+      units,
     );
+    if (mapped) return mapped;
+    const startMs = Math.min(...units.map((unit) => unit.startMs));
+    const endMs = Math.max(...units.map((unit) => unit.startMs + unit.durationMs));
     if (endMs > startMs) return charShareSlots(words, startMs, endMs - startMs);
   }
   return charShareSlots(words, line.startMs, line.durationMs);
