@@ -38,6 +38,8 @@ KEEP=(
   "shim-f683aea86f.js:99901d6"
   "fan-features-9f724a9793.js:276fae5"
   "updater-9007b33a8f.js:276fae5"
+  "shim-8917d63330.js:937fab4"
+  "updater-2d3dea1588.js:937fab4"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"
