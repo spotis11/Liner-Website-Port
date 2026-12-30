@@ -1346,7 +1346,45 @@ function installDiscordRpc(): void {
     setInterval(() => {
       if (!arrpcAlive && !arrpcProbing) openArrpc();
     }, 45_000);
+    // arRPC presences expire like gateway ones: while a track keeps playing
+    // (no new state pushes), re-send the current activity periodically.
+    setInterval(() => {
+      if (arrpcStatus() && discordLatest?.track && discordLatest.status === "playing") {
+        void flushDiscordPresence(true);
+      }
+    }, 30_000);
   }
+  // Watchdog for the renderer-owned gateway client (window.__linerDiscordRpc,
+  // see the FALLBACK note below): if it ends up disconnected with a stored
+  // token and no fatal error (zombie socket, missed reconnect), reconnect it.
+  // The chunk-level keepalive patch (scripts/patch_v2_7_3_discord_keepalive.py)
+  // handles heartbeat-ACK zombies + presence refresh on every beat; this is
+  // the safety net for states the client itself strands in.
+  let lastWatchdogConnect = 0;
+  setInterval(() => {
+    try {
+      const token = lsGetCompat(DISCORD_TOKEN_KEY)?.trim();
+      if (!token) return;
+      const rpc = (
+        window as unknown as {
+          __linerDiscordRpc?: {
+            getStatus?: () => { connected?: boolean; connecting?: boolean; error?: string | null };
+            connect?: (token: string) => void;
+          };
+        }
+      ).__linerDiscordRpc;
+      const status = rpc?.getStatus?.();
+      if (!rpc || typeof rpc.connect !== "function" || !status) return;
+      if (status.connected || status.connecting || status.error) return;
+      const now = Date.now();
+      if (now - lastWatchdogConnect < 30_000) return;
+      lastWatchdogConnect = now;
+      webLog("discord rpc: watchdog reconnecting renderer gateway client");
+      rpc.connect(token);
+    } catch {
+      /* best-effort */
+    }
+  }, 15_000);
   // FALLBACK — STANDING DOWN since v2.6.8: the app's own web-RPC store owns
   // the Discord session now. The renderer patch of this release unhides
   // Settings → Discord RPC's "Connect with Discord" section on the web shell
