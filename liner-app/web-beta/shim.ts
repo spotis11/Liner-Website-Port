@@ -1359,12 +1359,20 @@ function installDiscordRpc(): void {
   // token and no fatal error (zombie socket, missed reconnect), reconnect it.
   // The chunk-level keepalive patch (scripts/patch_v2_7_3_discord_keepalive.py)
   // handles heartbeat-ACK zombies + presence refresh on every beat; this is
-  // the safety net for states the client itself strands in.
+  // the safety net for states the client itself strands in. It also rescues
+  // a client stuck in `connecting` (identify never answered): a healthy
+  // connect lands in ~1s, so >75s of continuous connecting means wedged.
+  // Runs on an interval AND immediately when the tab becomes visible again
+  // (background throttling stretches the interval to minutes while hidden).
   let lastWatchdogConnect = 0;
-  setInterval(() => {
+  let connectingSince = 0;
+  const watchdogCheck = (): void => {
     try {
       const token = lsGetCompat(DISCORD_TOKEN_KEY)?.trim();
-      if (!token) return;
+      if (!token) {
+        connectingSince = 0;
+        return;
+      }
       const rpc = (
         window as unknown as {
           __linerDiscordRpc?: {
@@ -1375,16 +1383,35 @@ function installDiscordRpc(): void {
       ).__linerDiscordRpc;
       const status = rpc?.getStatus?.();
       if (!rpc || typeof rpc.connect !== "function" || !status) return;
-      if (status.connected || status.connecting || status.error) return;
+      if (status.error) {
+        connectingSince = 0;
+        return;
+      }
       const now = Date.now();
+      if (status.connected) {
+        connectingSince = 0;
+        return;
+      }
+      if (status.connecting) {
+        if (!connectingSince) connectingSince = now;
+        if (now - connectingSince < 75_000) return;
+        // wedged mid-connect — force a fresh connect below
+      } else {
+        connectingSince = 0;
+      }
       if (now - lastWatchdogConnect < 30_000) return;
       lastWatchdogConnect = now;
+      connectingSince = now;
       webLog("discord rpc: watchdog reconnecting renderer gateway client");
       rpc.connect(token);
     } catch {
       /* best-effort */
     }
-  }, 15_000);
+  };
+  setInterval(watchdogCheck, 15_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") watchdogCheck();
+  });
   // FALLBACK — STANDING DOWN since v2.6.8: the app's own web-RPC store owns
   // the Discord session now. The renderer patch of this release unhides
   // Settings → Discord RPC's "Connect with Discord" section on the web shell
