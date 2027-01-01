@@ -1,19 +1,23 @@
 {
- "version": "2.7.1",
- "build": "c1fd2dfa0b",
- "generatedAt": "2026-12-31T06:06:15Z",
+ "version": "2.7.2",
+ "build": "8b54365b48",
+ "generatedAt": "2027-01-01T09:28:15Z",
  "assets": [
   {
-   "path": "/liner/assets/player-qI5tw-Fn9xDmmD.js",
-   "bytes": 1789065
+   "path": "/liner/assets/player-qI5tw-pQEvTZ6O.js",
+   "bytes": 1789247
   },
   {
-   "path": "/liner/assets/ui-RoGg-N2w.js",
-   "bytes": 1528786
+   "path": "/liner/assets/ui-RoGg--Pt-x3Si.js",
+   "bytes": 1529038
   },
   {
-   "path": "/liner/assets/GlobalTooltip-bevBjveC.js",
-   "bytes": 901244
+   "path": "/liner/assets/GlobalTooltip-wWwm8p7e.js",
+   "bytes": 901347
+  },
+  {
+   "path": "/liner/wrapped-engine.js",
+   "bytes": 450325
   },
   {
    "path": "/liner/assets/SF-Pro-CWqJDWu_.woff2",
@@ -21,7 +25,7 @@
   },
   {
    "path": "/liner/assets/index-A711slOB.js",
-   "bytes": 229163
+   "bytes": 229173
   },
   {
    "path": "/liner/assets/globals-BrlCQADe.css",
@@ -45,7 +49,7 @@
   },
   {
    "path": "/liner/assets/App-UcVI2uFK.js",
-   "bytes": 80755
+   "bytes": 80760
   },
   {
    "path": "/liner/assets/inter-latin-opsz-italic-BbqH_2Ar.woff2",
@@ -77,7 +81,7 @@
   },
   {
    "path": "/liner/fan/changelog.json",
-   "bytes": 58610
+   "bytes": 60010
   },
   {
    "path": "/liner/assets/rubik-broken-fax-latin-ext-400-normal-DW6P5qTR.woff",
@@ -94,6 +98,10 @@
   {
    "path": "/liner/assets/rubik-broken-fax-cyrillic-ext-400-normal-D7Z1YNyy.woff",
    "bytes": 44488
+  },
+  {
+   "path": "/liner/fan-features-9f747a82c0.js",
+   "bytes": 44235
   },
   {
    "path": "/liner/assets/inter-cyrillic-ext-opsz-italic-fe11NjBs.woff2",
@@ -204,7 +212,7 @@
    "bytes": 21153
   },
   {
-   "path": "/liner/updater-ad391896b3.js",
+   "path": "/liner/updater-cc532e3a70.js",
    "bytes": 19829
   },
   {
@@ -230,6 +238,10 @@
   {
    "path": "/liner/assets/comic-neue-latin-400-normal-CU7kPFAv.woff",
    "bytes": 16664
+  },
+  {
+   "path": "/liner/wrapped-analyze.js",
+   "bytes": 16597
   },
   {
    "path": "/liner/assets/inter-vietnamese-opsz-italic-C7TReJrb.woff2",
@@ -329,7 +341,7 @@
   },
   {
    "path": "/liner/assets/MiniPipPlayer-gP9jg2zv.js",
-   "bytes": 5463
+   "bytes": 5468
   },
   {
    "path": "/liner/assets/pixelify-sans-cyrillic-wght-normal-BfQLqnEI.woff2",
@@ -345,7 +357,7 @@
   },
   {
    "path": "/liner/assets/SharedProfileModal-B-C_0qm-IJgqvqQ5.js",
-   "bytes": 2844
+   "bytes": 2849
   },
   {
    "path": "/liner/cover-sw.js",
@@ -365,7 +377,7 @@
   },
   {
    "path": "/liner/assets/mainWindowServices-izqBrVjZ.js",
-   "bytes": 398
+   "bytes": 403
   },
   {
    "path": "/liner/potworker.html",

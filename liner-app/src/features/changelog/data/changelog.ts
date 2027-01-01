@@ -19,6 +19,37 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "2.7.2",
+    date: "2027-01-01",
+    title: "Liner Wrapped is here — your year in music, plus the official v2.3.0 polish",
+    entries: [
+      {
+        type: "added",
+        text: "Liner Wrapped: your year in music as a story — open it from the new card leading your Home mixes. It replays your top tracks and artists, total minutes, your most-played day and hour, skips, loyalty and romance facts, with the year's songs playing through the slides. Same listening data as the official app; website accounts get their report from the listening history kept on this site.",
+      },
+      {
+        type: "added",
+        text: "NexRouter Staff badge: the little Saturn next to the Liner Web Owner badge on @jayzeyluna.",
+      },
+      {
+        type: "fixed",
+        text: "Discord RPC survives long sessions now: presence refreshes on every heartbeat, dead sockets are detected and reconnected — including Discord's periodic reconnect requests, which used to silently kill the RPC after 30–60 minutes — and a hung artwork lookup can no longer wedge it.",
+      },
+      {
+        type: "fixed",
+        text: "The theme circle reaches the corners on scaled displays (ported from official Liner v2.3.0).",
+      },
+      {
+        type: "fixed",
+        text: "Profile widget thumbnails crop the black bars off video stills (ported from official Liner v2.3.0).",
+      },
+      {
+        type: "fixed",
+        text: "The outage dialog asks three times before it shows — one slow or dropped probe no longer scares anyone (ported from official Liner v2.3.0).",
+      },
+    ],
+  },
+  {
     version: "2.6.9",
     date: "2026-12-27",
     title: "Custom AI providers, real Discord status — the translator works again",

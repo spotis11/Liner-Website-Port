@@ -48,6 +48,7 @@ KEEP=(
   "updater-8cd5da151c.js:652f66d"
   "shim-15e9a90995.js:91eef5d"
   "updater-6d922b0d6b.js:91eef5d"
+  "updater-ad391896b3.js:1dc73f3"
   "updater-23bcadac1a.js:070b91f"
   "fan-features-3e75fdd803.js:17da7d0"
   "fan-features-e7857d29bb.js:b56e2e8"

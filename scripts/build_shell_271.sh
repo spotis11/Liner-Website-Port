@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild the shim + updater + version.json for v2.7.1 from web-beta sources.
+# Rebuild the shim + updater + version.json for v2.7.2 from web-beta sources.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT/liner-app"
@@ -30,7 +30,7 @@ echo "build=$BUILD"
 
 # 3) updater with baked version + build
 npx --yes esbuild web-beta/updater.ts --bundle --format=iife --target=es2022 --minify \
-  "--define:__LINER_CLIENT_VERSION__=\"2.7.1\"" \
+  "--define:__LINER_CLIENT_VERSION__=\"2.7.2\"" \
   "--define:__LINER_CLIENT_BUILD__=\"$BUILD\"" \
   --outfile="web-beta/updater.js"
 UPD_HASH=$(sha1_10 "web-beta/updater.js")
@@ -80,9 +80,9 @@ for dirpath, _, filenames in os.walk(pub):
         assets.append({"path": "/liner/" + rel, "bytes": os.path.getsize(full)})
 assets.sort(key=lambda a: -a["bytes"])
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-manifest = {"version": "2.7.1", "build": build, "generatedAt": now, "assets": assets}
+manifest = {"version": "2.7.2", "build": build, "generatedAt": now, "assets": assets}
 for d in (pub, os.path.join(root, "liner-app/beta-renderer/dist")):
     with open(os.path.join(d, "version.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1)
-print("version.json: v2.7.1 build %s — %d assets, %.1f MB" % (build, len(assets), sum(a["bytes"] for a in assets)/1e6))
+print("version.json: v2.7.2 build %s — %d assets, %.1f MB" % (build, len(assets), sum(a["bytes"] for a in assets)/1e6))
 PYEOF
