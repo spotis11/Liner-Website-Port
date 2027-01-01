@@ -25,6 +25,7 @@
 
 import { installCustomPlaylistCovers } from "./customPlaylistCovers";
 import { installWebsiteUserBadge } from "./websiteUserBadge";
+import { installWrapped } from "./wrapped";
 
 interface FanWin extends Window {
   /** mirrored by the renderer's fanBridge — the app's own AI translate */
@@ -631,6 +632,7 @@ function boot(): void {
   installFetchWatch();
   installCustomPlaylistCovers();
   installWebsiteUserBadge();
+  installWrapped();
   scanDom();
   new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
   window.addEventListener("resize", scheduleScan);
