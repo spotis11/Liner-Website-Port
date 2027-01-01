@@ -1,6 +1,8 @@
-# Liner Website Port
+# Liner Website Port - CLOSED AND DISCONTINUED 
 
 **The website port of Liner — the modern music streaming player with syllable-synced lyrics and reactive dynamic visuals, running entirely in your browser.**
+
+Website closed till further notice
 
 [![Website](https://img.shields.io/badge/website-live-7a4dff?style=flat-square&labelColor=0d0d10)](https://liner-web-liner-bot-f3eq.running.sh/) [![Platforms](https://img.shields.io/badge/platforms-any%20modern%20browser-2ec4b6?style=flat-square&labelColor=0d0d10)](#getting-started) [![Engine](https://img.shields.io/badge/engine-React%2019%20·%20Vite%20·%20Next.js-4d71ff?style=flat-square&labelColor=0d0d10)](#architecture) [![API](https://img.shields.io/badge/backend-official%20Liner%20API-3ddc97?style=flat-square&labelColor=0d0d10)](https://tryliner.fun) [![Upstream](https://img.shields.io/badge/upstream-tryliner%2Fdesktop-7a4dff?style=flat-square&labelColor=0d0d10)](https://github.com/tryliner/desktop) [![License](https://img.shields.io/badge/license-source--available-534dff?style=flat-square&labelColor=0d0d10)](./LICENSE)
 <div align="center">
