@@ -119,6 +119,31 @@ PATCHES = {
             'return g.NextResponse.json({error:"Method not allowed."},{status:405})}catch{return g.NextResponse.json({error:"Cover store failed."},{status:500})}}'
             'if("auth/refresh"===n&&!i&&l&&l.byteLength>0)',
         ),
+        # /v1/me/wrapped for WEBSITE sessions: report computed from PlayHistory
+        # (upstream sessions fall through to the relay). Mirrors
+        # websiteWrappedReport() in src/app/v1/[[...path]]/route.ts.
+        (
+            'if("auth/refresh"===n&&!i&&l&&l.byteLength>0)',
+            'if("me/wrapped"===n){let wi=await E.verifyAccessToken(i).catch(()=>null);if(wi){try{'
+            'await (0,b.ensureDbReady)().catch(()=>{});'
+            'let rows=await b.db.playHistory.findMany({where:{username:wi.username},orderBy:{playedAt:"asc"}}).catch(()=>[]),'
+            'year=new Date().getFullYear(),'
+            'tk=r=>({id:r.trackId,title:r.title,artists:[{name:r.artist}],cover:r.artwork?{url:r.artwork,width:512,height:512}:null,durationMs:(r.duration||0)*1000}),'
+            'bt=new Map,ba=new Map,bd=new Map,hours=Array.from({length:24},()=>0),mins=0;'
+            'for(let r of rows){let d=new Date(r.playedAt);hours[d.getHours()]++;mins+=(r.duration||0)/60;'
+            'let te=bt.get(r.trackId)||{track:tk(r),plays:0};te.plays++;bt.set(r.trackId,te);'
+            'let ae=ba.get(r.artist)||{name:r.artist,minutes:0,track:tk(r)};ae.minutes+=(r.duration||0)/60;ba.set(r.artist,ae);'
+            'let dk=d.toISOString().slice(0,10);bd.set(dk,(bd.get(dk)||0)+(r.duration||0)/60)}'
+            'let tracks=[...bt.values()].sort((x,y)=>y.plays-x.plays).slice(0,5),'
+            'artists=[...ba.values()].sort((x,y)=>y.minutes-x.minutes).slice(0,5).map(a=>({name:a.name,minutes:Math.round(a.minutes),track:a.track}));'
+            'let bestDay=null;for(let [dk,m2] of bd)if(!bestDay||m2>bestDay.minutes)bestDay={date:dk,minutes:Math.round(m2)};'
+            'let acct=await b.db.account.findUnique({where:{id:wi.accountId},select:{createdAt:true}}).catch(()=>null),'
+            'first=rows[0]?new Date(rows[0].playedAt):new Date(),top=tracks[0]||null;'
+            'return g.NextResponse.json({available:rows.length>0,year:year,since:first.toISOString().slice(0,10),until:year+"-12-31",joined:acct?acct.createdAt.toISOString():first.toISOString(),minutes:Math.round(mins),opener:rows[0]?tk(rows[0]):null,artists:artists,tracks:tracks,'
+            'facts:{day:bestDay||{date:first.toISOString().slice(0,10),minutes:0},hours:hours,loyal:top?{track:top.track,plays:top.plays}:{track:null,plays:0},romance:top?{track:top.track,plays:top.plays,days:bd.size,from:first.toISOString().slice(0,10),silent:0}:{track:null,plays:0,days:0,from:null,silent:0},skips:{count:0,seconds:0}},'
+            'screens:[{id:"intro",chapter:0},{id:"since",chapter:0},{id:"rank",chapter:0},{id:"minutes",chapter:0},{id:"journey",chapter:0},{id:"scratch",chapter:1},{id:"podium",chapter:1},{id:"skips",chapter:2},{id:"loyal",chapter:2},{id:"romance",chapter:2},{id:"hour",chapter:3},{id:"daytitle",chapter:3},{id:"date",chapter:3},{id:"unpack",chapter:5},{id:"tracks",chapter:5},{id:"summary",chapter:6}],ask:"hour"})}catch{return g.NextResponse.json({available:false,year:new Date().getFullYear(),tracks:[],artists:[],facts:{},screens:[]})}}}'
+            'if("auth/refresh"===n&&!i&&l&&l.byteLength>0)',
+        ),
     ],
     # /api/yt/v1/search: Google bot-blocks search from datacenter IPs (403 HTML);
     # answer a well-formed empty search result instead of propagating the 403 loop

@@ -338,6 +338,121 @@ async function playlistCovers(
 }
 
 /**
+ * Liner Wrapped for WEBSITE sessions (GET /v1/me/wrapped) — the fan layer's
+ * Wrapped story (liner-app/web-beta/wrapped.ts) reads the same report shape
+ * the upstream endpoint returns, computed here from this port's own
+ * PlayHistory rows. Upstream sessions never reach this: they relay to the
+ * real /v1/me/wrapped on api.tryliner.fun. Returns null for non-website
+ * tokens so the caller falls through to the relay.
+ */
+const WRAPPED_SCREENS = [
+  { id: "intro", chapter: 0 },
+  { id: "since", chapter: 0 },
+  { id: "rank", chapter: 0 },
+  { id: "minutes", chapter: 0 },
+  { id: "journey", chapter: 0 },
+  { id: "scratch", chapter: 1 },
+  { id: "podium", chapter: 1 },
+  { id: "skips", chapter: 2 },
+  { id: "loyal", chapter: 2 },
+  { id: "romance", chapter: 2 },
+  { id: "hour", chapter: 3 },
+  { id: "daytitle", chapter: 3 },
+  { id: "date", chapter: 3 },
+  { id: "unpack", chapter: 5 },
+  { id: "tracks", chapter: 5 },
+  { id: "summary", chapter: 6 },
+];
+
+async function websiteWrappedReport(bearer: string | null): Promise<Response | null> {
+  const identity = await verifyAccessToken(bearer).catch(() => null);
+  if (!identity) return null;
+  const year = new Date().getFullYear();
+  try {
+    await ensureDbReady();
+    const rows = await db.playHistory
+      .findMany({ where: { username: identity.username }, orderBy: { playedAt: "asc" } })
+      .catch(() => []);
+    const trackOf = (r: (typeof rows)[number]) => ({
+      id: r.trackId,
+      title: r.title,
+      artists: [{ name: r.artist }],
+      cover: r.artwork ? { url: r.artwork, width: 512, height: 512 } : null,
+      durationMs: (r.duration || 0) * 1000,
+    });
+    const byTrack = new Map<string, { track: ReturnType<typeof trackOf>; plays: number }>();
+    const byArtist = new Map<string, { name: string; minutes: number; track: ReturnType<typeof trackOf> }>();
+    const byDate = new Map<string, number>();
+    const hours = Array.from({ length: 24 }, () => 0);
+    let minutes = 0;
+    for (const row of rows) {
+      const playedAt = new Date(row.playedAt);
+      hours[playedAt.getHours()] += 1;
+      minutes += (row.duration || 0) / 60;
+      const entry = byTrack.get(row.trackId) ?? { track: trackOf(row), plays: 0 };
+      entry.plays += 1;
+      byTrack.set(row.trackId, entry);
+      const artist = byArtist.get(row.artist) ?? {
+        name: row.artist,
+        minutes: 0,
+        track: trackOf(row),
+      };
+      artist.minutes += (row.duration || 0) / 60;
+      byArtist.set(row.artist, artist);
+      const dayKey = playedAt.toISOString().slice(0, 10);
+      byDate.set(dayKey, (byDate.get(dayKey) ?? 0) + (row.duration || 0) / 60);
+    }
+    const tracks = [...byTrack.values()].sort((a, b) => b.plays - a.plays).slice(0, 5);
+    const artists = [...byArtist.values()]
+      .sort((a, b) => b.minutes - a.minutes)
+      .slice(0, 5)
+      .map((a) => ({ name: a.name, minutes: Math.round(a.minutes), track: a.track }));
+    let bestDay: { date: string; minutes: number } | null = null;
+    for (const [date, mins] of byDate) {
+      if (!bestDay || mins > bestDay.minutes) bestDay = { date, minutes: Math.round(mins) };
+    }
+    const account = await db.account
+      .findUnique({ where: { id: identity.accountId }, select: { createdAt: true } })
+      .catch(() => null);
+    const first = rows[0] ? new Date(rows[0].playedAt) : new Date();
+    const top = tracks[0] ?? null;
+    return NextResponse.json({
+      available: rows.length > 0,
+      year,
+      since: first.toISOString().slice(0, 10),
+      until: `${year}-12-31`,
+      joined: account ? account.createdAt.toISOString() : first.toISOString(),
+      minutes: Math.round(minutes),
+      opener: rows[0] ? trackOf(rows[0]) : null,
+      artists,
+      tracks,
+      facts: {
+        day: bestDay ?? { date: first.toISOString().slice(0, 10), minutes: 0 },
+        hours,
+        loyal: top ? { track: top.track, plays: top.plays } : { track: null, plays: 0 },
+        romance: top
+          ? {
+              track: top.track,
+              plays: top.plays,
+              days: byDate.size,
+              from: first.toISOString().slice(0, 10),
+              silent: 0,
+            }
+          : { track: null, plays: 0, days: 0, from: null, silent: 0 },
+        skips: { count: 0, seconds: 0 },
+      },
+      screens: WRAPPED_SCREENS,
+      ask: "hour",
+    });
+  } catch {
+    return NextResponse.json(
+      { available: false, year, tracks: [], artists: [], facts: {}, screens: [] },
+      { status: 200 },
+    );
+  }
+}
+
+/**
  * PATCH /v1/users/me for UPSTREAM sessions — stored locally, answered
  * locally. The upstream API has NO profile-edit route at all (every shape
  * 404s: "Route PATCH:/v1/users/me not found" — verified live 2026-11-14 with
@@ -1811,6 +1926,13 @@ async function handle(
   // namespaced by the validated owner key inside playlistCovers().
   if (route === "playlist-covers" || route.startsWith("playlist-covers/")) {
     return playlistCovers(req, route, bearer, bodyBytes);
+  }
+
+  // Liner Wrapped for website sessions, computed from PlayHistory (upstream
+  // sessions fall through to the real /v1/me/wrapped relay below).
+  if (route === "me/wrapped") {
+    const wrapped = await websiteWrappedReport(bearer);
+    if (wrapped) return wrapped;
   }
 
   // Website-session refresh/logout are recognized even without an at_ Bearer
